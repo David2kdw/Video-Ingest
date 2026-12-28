@@ -14,3 +14,7 @@ __pycache__/
 plugin/.mcp.json
 dist/
 *.egg-info/
+inbox/
+docs/runs/host/
+*.dpapi
+*cookies*.txt

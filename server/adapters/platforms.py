@@ -49,6 +49,14 @@ def _time_ms(value: str | None):
 
 
 def normalize_url(url: str, part: int | None = None, *, client: SafeHTTPClient | None = None) -> VideoSource:
+    if isinstance(url,str) and len(url)<=16384:
+        if _BILIBILI_ID.fullmatch(url):
+            url = "https://www.bilibili.com/video/" + url
+        elif url.startswith("【") and "】" in url:
+            # Paste the native share message, accepting one unambiguous link only.
+            links = re.findall(r"https?://[^\s]+", url)
+            if len(links)==1 and url.endswith(links[0]):
+                url=links[0]
     parsed = parse_network_url(url)
     host = parsed.hostname.lower()
     if part is not None and (isinstance(part, bool) or not isinstance(part, int) or not 1 <= part <= 10000):
@@ -129,6 +137,8 @@ def source_locator(source: VideoSource, timestamp_ms: int) -> str:
         raise ValueError("timestamp_ms must be a nonnegative integer")
     # Integer seconds are accepted by both platforms; evidence retains precise ms.
     seconds = timestamp_ms // 1000
+    if source.platform == "local":
+        return f"local:{source.source_id}#t={timestamp_ms/1000:.3f}"
     if source.platform == "youtube":
         return "https://www.youtube.com/watch?" + urlencode({"v": source.source_id, "t": f"{seconds}s"})
     return f"https://www.bilibili.com/video/{source.source_id}?" + urlencode({"p": source.part_id, "t": seconds})

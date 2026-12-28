@@ -45,9 +45,32 @@ def set_key(key):
     protect("runtime", key)
 
 
+def cookie_list(platform, raw):
+    domain = {"bilibili": ".bilibili.com", "youtube": ".youtube.com"}[platform]
+    if not re.fullmatch(r"[ -~]{1,16384}", raw):
+        raise ValueError("Invalid cookie")
+    result = []
+    for item in raw.split(";"):
+        name, sep, value = item.strip().partition("=")
+        if not sep or not re.fullmatch(r"[\w.-]+", name):
+            raise ValueError("Invalid cookie")
+        result.append({"domain": domain, "name": name, "value": value, "secure": True})
+    return result
+
+
 if __name__ == "__main__":
     if not sys.stdin.isatty():
         sys.exit("Use an interactive Windows terminal.")
+    if len(sys.argv) == 2 and sys.argv[1] in ("bilibili", "youtube"):
+        platform = sys.argv[1]
+        raw = getpass.getpass(platform + " Cookie header (hidden, empty to remove): ").strip()
+        if raw:
+            cookie_list(platform, raw)
+            protect(platform, raw)
+        else:
+            (home() / (platform + ".dpapi")).unlink(missing_ok=True)
+        print("Local cookie configuration updated.")
+        sys.exit(0)
     tunnel = home() / "tunnel.id"
     if not tunnel.exists():
         set_id(input("Video-Ingest Tunnel ID: ").strip())

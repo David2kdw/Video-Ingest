@@ -99,6 +99,8 @@ def metadata_from_info(info: dict) -> VideoMetadata:
                                            format=item.get("ext", "unknown"), url=url))
     duration = info.get("duration")
     return VideoMetadata(title=str(info.get("title") or "Untitled video")[:2000],
+                         author=str(info.get("uploader") or info.get("channel") or "")[:200],
+                         description=str(info.get("description") or "")[:2000],
                          duration_ms=round(float(duration) * 1000) if duration is not None else None,
                          caption_tracks=tracks, media_available=bool(info.get("formats") or info.get("url")),
                          is_live=bool(info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming")),
@@ -143,6 +145,30 @@ def perform(payload):
     class BilibiliWithOriginalCaptions(BiliBiliIE):
         """Discover URLs only; upstream normally fetches caption bodies and discards their URLs."""
         caption_warning = None
+        parts = None
+
+        def _download_json(self,url,*args,**kwargs):
+            response=super()._download_json(url,*args,**kwargs)
+            if isinstance(url,str) and url.endswith("/x/player/pagelist") and response:
+                pages=response.get("data") or []
+                self.parts=[{"part":int(p["page"]), "title":str(p["part"])[:160],
+                             "duration_ms":int(p["duration"])*1000} for p in pages]
+                if self.parts and int(source.part_id)>len(self.parts):
+                    raise IngestError("INVALID_ARGUMENT","This video has no such part.")
+            return response
+
+        def extract_formats(self,play_info):
+            # Prefer platform-provided HTTPS CDN mirrors to nonstandard peer ports.
+            dash=(play_info or {}).get("dash") or {}
+            for kind in ("audio","video"):
+                for item in dash.get(kind) or []:
+                    choices=[item.get("baseUrl") or item.get("base_url"),
+                             *(item.get("backupUrl") or item.get("backup_url") or [])]
+                    for url in choices:
+                        if url and url.startswith("https://") and urlsplit(url).port in (443,None):
+                            item["baseUrl"]=url
+                            break
+            return super().extract_formats(play_info)
 
         def extract_subtitles(self, video_id, cid, aid=None):
             try:
@@ -198,16 +224,21 @@ def perform(payload):
     with RestrictedYoutubeDL(options, auto_init=False) as downloader:
         extractor = YoutubeIE() if source.platform == "youtube" else BilibiliWithOriginalCaptions()
         downloader.add_info_extractor(extractor)
+        for cookie in payload.get("cookies",[]):
+            extractor._set_cookie(**cookie)
         info = downloader.extract_info(source.canonical_url, download=False)
         if not info or info.get("_type") in ("playlist", "multi_video"):
             raise IngestError("UNSUPPORTED_URL", "Select one specific video part.")
         metadata = metadata_from_info(info)
+        metadata.parts=getattr(extractor,"parts",None) or []
+        if source.platform=="bilibili" and int(source.part_id)>1 and not metadata.parts:
+            raise IngestError("PROVIDER_FAILED","Unable to verify selected part.")
         metadata.warnings.extend(sorted(set(logger.warnings)))
         if getattr(extractor, "caption_warning", None):
             metadata.warnings.append(extractor.caption_warning)
         if not metadata.media_available and not metadata.caption_tracks:
             if logger.failures:
-                raise logger.failures[-1]
+                raise next((e for e in logger.failures if e.code=="AUTH_REQUIRED"),logger.failures[-1])
             if metadata.duration_ms is None:
                 raise IngestError("MEDIA_UNAVAILABLE", "The platform did not expose usable video or caption metadata.",
                                   "resolving", next_action="check_source_or_deployment")
@@ -229,15 +260,18 @@ def perform(payload):
         audios = [fmt for fmt in usable if fmt.get("acodec") not in (None, "none")]
         if payload["kind"] == "audio":
             choices = [fmt for fmt in audios if fmt.get("vcodec") == "none"] or audios
-            selected = choices[-1:]  # yt-dlp sorts by increasing quality.
+            selected = sorted(choices,key=lambda f:abs((f.get("abr") or 128)-96))[:1]
         else:
-            height = 1080 if payload["quality"] == "detail" else 720
+            height = 1080 if payload["quality"] == "detail" else 480
             videos = [fmt for fmt in usable if fmt.get("vcodec") not in (None, "none")
                       and (fmt.get("height") or 0) <= height]
+            if not videos:
+                videos=sorted([f for f in usable if f.get("vcodec") not in (None,"none")],
+                              key=lambda f:f.get("height") or 9999,reverse=True)
             selected = videos[-1:]
             if selected and selected[0].get("acodec") in (None, "none"):
                 audio_only = [fmt for fmt in audios if fmt.get("vcodec") == "none"]
-                selected += audio_only[-1:]
+                selected += sorted(audio_only,key=lambda f:abs((f.get("abr") or 128)-96))[:1]
         if not selected:
             raise IngestError("MEDIA_UNAVAILABLE", "No supported public media stream is available.",
                               "downloading", next_action="check_source_or_deployment")

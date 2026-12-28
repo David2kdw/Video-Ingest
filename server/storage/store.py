@@ -341,12 +341,16 @@ class Store:
             self.db.execute("UPDATE assets SET deleted=1 WHERE expires<=?", (time.time(),))
             self.db.execute("UPDATE jobs SET status='cancelled',updated=? WHERE status='queued' "
                             "AND asset_id IN (SELECT id FROM assets WHERE deleted=1)", (time.time(),))
-            rows = self.db.execute("SELECT id FROM assets WHERE deleted=1 AND id NOT IN "
+            rows = self.db.execute("SELECT id FROM assets WHERE deleted=1 AND identity!='' AND id NOT IN "
                                   "(SELECT asset_id FROM jobs WHERE status IN ('running','cancel_requested'))").fetchall()
             for row in rows:
                 directory = self.asset_dir(row[0])
                 if directory.exists():
-                    shutil.rmtree(directory)
+                    try:
+                        shutil.rmtree(directory)
+                    except OSError:
+                        # A Windows reader may still have a handle open. Access is already revoked.
+                        continue
                 self.db.execute("DELETE FROM artifacts WHERE asset_id=?", (row[0],))
                 # Keep IDs/status/usage for recovery, remove external source metadata.
                 self.db.execute("UPDATE assets SET metadata='{}',source='{}',identity='' WHERE id=?", (row[0],))

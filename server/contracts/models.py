@@ -21,7 +21,7 @@ class TimeRange(Contract):
 
 
 class VideoSource(Contract):
-    platform: Literal["youtube", "bilibili"]
+    platform: Literal["youtube", "bilibili","local"]
     canonical_url: str
     source_id: str
     part_id: str = "1"
@@ -41,6 +41,9 @@ class CaptionTrack(Contract):
 
 class VideoMetadata(Contract):
     title: str
+    author: str = ""
+    description: str = ""
+    parts: list[dict] = Field(default_factory=list)
     duration_ms: int | None = Field(default=None, ge=0)
     caption_tracks: list[CaptionTrack] = Field(default_factory=list)
     media_available: bool = True

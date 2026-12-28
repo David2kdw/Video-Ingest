@@ -13,6 +13,7 @@ import http.client
 import io
 import ipaddress
 import secrets
+import os
 import select
 import socket
 import socketserver
@@ -83,12 +84,29 @@ class PublicAddress:
 
 def resolve_public(host: str, port: int, resolver=None) -> list[PublicAddress]:
     """Reject a mixed public/private DNS answer instead of choosing the safe part."""
+    system = resolver is None
     resolver = resolver or socket.getaddrinfo
     try:
         records = resolver(host, port, type=socket.SOCK_STREAM)
     except OSError as exc:
         raise IngestError("NETWORK_ERROR", "The destination could not be resolved.",
                           stage="resolving", retryable=True, next_action="retry_later") from exc
+    # Synthetic DNS from a Windows TUN adapter is never a dialable destination.
+    # Resolve only the hostname via authenticated DoH, then enforce the same
+    # public-address checks and connection pinning on the replacement records.
+    if (system and records and os.getenv("VIDEO_INGEST_DOH", "1" if os.name=="nt" else "0")=="1"
+            and not host.replace(".", "").isdigit()
+            and all(ipaddress.ip_address(r[4][0]) in ipaddress.ip_network("198.18.0.0/15") for r in records)):
+        import httpx
+        try:
+            endpoint = "https://dns.alidns.com/resolve" if host.endswith((".bilibili.com", ".bilivideo.com", ".hdslb.com", ".bilivideo.cn", ".biliimg.com", "b23.tv")) else "https://dns.google/resolve"
+            response=httpx.get(endpoint,params={"name":host,"type":"A"},
+                               timeout=6,trust_env=False)
+            response.raise_for_status()
+            records=[(socket.AF_INET,socket.SOCK_STREAM,6,"",(str(ipaddress.IPv4Address(a["data"])),port))
+                     for a in response.json().get("Answer",[]) if a["type"]==1]
+        except (httpx.HTTPError,ValueError,KeyError) as exc:
+            raise IngestError("NETWORK_ERROR","Public DNS resolution failed.",retryable=True) from exc
     result: list[PublicAddress] = []
     for family, socktype, proto, canonname, sockaddr in records:
         if family not in {socket.AF_INET, socket.AF_INET6} or not is_public_ip(sockaddr[0]):

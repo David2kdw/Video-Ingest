@@ -41,7 +41,12 @@ class YtDlpProvider:
                 proxy.raise_if_error()
                 return cancelled()
 
-            payload = {"source": source.model_dump(), "operation": operation, "proxy": proxy.url,
+            cookies=[]
+            if self.settings.use_cookies:
+                from server.vault import home,reveal,cookie_list
+                if (home()/(source.platform+".dpapi")).exists():
+                    cookies=cookie_list(source.platform,reveal(source.platform))
+            payload = {"cookies":cookies,"source": source.model_dump(), "operation": operation, "proxy": proxy.url,
                        "max_duration_ms": self.settings.max_duration_ms,
                        "max_download_bytes": self.settings.max_download_bytes, **extra}
             try:

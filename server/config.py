@@ -27,6 +27,11 @@ class Settings:
     max_transcript_chars: int = 32_000
     max_queued_jobs: int = 16
     max_assets: int = 128
+    inbox: Path | None = None
+    asr_device: str = "cuda"
+    asr_compute: str = "float16"
+    asr_idle_seconds: int = 180
+    use_cookies: bool = False
     asr_model_path: str | None = None
     allow_asr: bool = False
     client_profile: ClientProfile = field(default_factory=ClientProfile)
@@ -41,11 +46,19 @@ class Settings:
                     "max_transcript_chars", "max_queued_jobs", "max_assets"):
             if getattr(self, key) <= 0:
                 raise ValueError(f"{key} must be positive")
+        if self.asr_device not in ("cuda","cpu") or self.asr_compute not in ("float16","int8_float16","int8") or self.asr_idle_seconds<1:
+            raise ValueError("Unsupported ASR configuration")
         if self.max_frames > 6:
             raise ValueError("max_frames cannot exceed the six-image protocol budget")
 
     @classmethod
     def from_env(cls):
-        return cls(data_dir=Path(os.getenv("VIDEO_INGEST_DATA_DIR", str(PROJECT_ROOT / ".runtime"))),
-                   asr_model_path=os.getenv("VIDEO_INGEST_ASR_MODEL"),
+        model=os.getenv("VIDEO_INGEST_ASR_MODEL",str(PROJECT_ROOT/".models/large-v3-turbo"))
+        return cls(inbox=PROJECT_ROOT/"inbox" if os.getenv("VIDEO_INGEST_INBOX")=="1" else None,
+                   asr_device=os.getenv("VIDEO_INGEST_DEVICE","cuda"),
+                   asr_compute=os.getenv("VIDEO_INGEST_COMPUTE","float16"),
+                   asr_idle_seconds=int(os.getenv("VIDEO_INGEST_IDLE","180")),
+                   use_cookies=os.getenv("VIDEO_INGEST_COOKIES")=="1",
+                   data_dir=Path(os.getenv("VIDEO_INGEST_DATA_DIR", str(PROJECT_ROOT / ".runtime"))),
+                   asr_model_path=model,
                    allow_asr=os.getenv("VIDEO_INGEST_ALLOW_ASR") == "1")

@@ -4,7 +4,8 @@
     "platform": {
       "enum": [
         "youtube",
-        "bilibili"
+        "bilibili",
+        "local"
       ],
       "title": "Platform",
       "type": "string"

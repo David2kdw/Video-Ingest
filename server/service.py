@@ -94,11 +94,16 @@ class VideoService:
             self._thread.join(timeout=30)
             if self._thread.is_alive():
                 raise RuntimeError("Worker has not stopped; data directory remains locked.")
+        if hasattr(self.asr,"close"):
+            self.asr.close()
         self.store.close()
         self._worker_lock.close()
 
     def resolve_video(self, owner: str, url: str, part: int | None = None) -> dict:
         from server.adapters.platforms import normalize_url
+        if url.startswith("local:"):
+            from server.providers.local import resolve_local
+            return resolve_local(self,owner,url,part)
         source = normalize_url(url, part)
         asset = self.store.find_asset(owner, source.identity)
         if asset is None:
@@ -126,8 +131,12 @@ class VideoService:
         arts = self.store.artifacts(owner, asset_id)
         kinds = {a["kind"] for a in arts}
         return {"schema_version": "1.0", "asset_id": asset_id, "asset_revision": asset["revision"],
-                "source": asset["source"], "metadata": {"title": metadata.title,
-                    "caption_tracks": [{"language": t.language, "provenance": t.provenance} for t in metadata.caption_tracks]},
+                "source": asset["source"], "metadata": {"title": metadata.title,"author":metadata.author,
+                    "description":metadata.description,"part_count":len(metadata.parts) or None,
+                    "parts":metadata.parts[:40],
+                    "parts_truncated":len(metadata.parts)>40,
+                    "caption_tracks": [{"language": lang, "provenance": prov} for lang,prov in
+                        dict.fromkeys((t.language,t.provenance) for t in metadata.caption_tracks)]},
                 "duration_ms": metadata.duration_ms, "timebase": "source_presentation_ms",
                 "capabilities": {"captions": bool(metadata.caption_tracks), "media": metadata.media_available,
                                  "asr_configured": bool(self.settings.allow_asr and (self.asr or self.settings.asr_model_path))},
@@ -188,7 +197,10 @@ class VideoService:
             arts = []
         return {"job_id": job_id, "asset_id": job["asset_id"], "status": job["status"],
                 "stage": job["stage"], "requested": job["request"], "completed_outputs": job["completed"],
-                "errors": job["errors"], "progress": None,
+                "errors": job["errors"], "progress": {"outputs_done":len(job["completed"]),
+                    "outputs_total":len(job["request"]["need"]),
+                    "elapsed_ms":round(1000*((job["updated"] if job["status"] in TERMINAL else time.time())-job["created"])),
+                    "asr_position_ms":getattr(self.asr,"position",None) if job["stage"]=="transcribing" and job["status"]=="running" else None},
                 "available_artifacts": [public_artifact(a) for a in arts if a["kind"] != "frame"],
                 "usage": self.store.usage(owner, job["asset_id"]),
                 "next_poll_after_ms": 2000 if job["status"] not in TERMINAL else None}
@@ -211,6 +223,8 @@ class VideoService:
     def _loop(self):
         while not self._stopping.is_set():
             self.store.purge_revoked()
+            if hasattr(self.asr,"release_idle"):
+                self.asr.release_idle()
             job = self.store.claim_next()
             if job:
                 self._execute(job)
@@ -264,6 +278,10 @@ class VideoService:
                 raise IngestError("BUDGET_EXCEEDED", "Media transfer budget is exhausted.", stage="downloading",
                                   next_action="use_available_evidence")
             source = VideoSource.model_validate(self.store.asset(owner, asset_id)["source"])
+            if source.platform=="local":
+                if kind!="audio":
+                    raise IngestError("ARTIFACT_EXPIRED","Re-import the local video.")
+                return extract_track()
             self.store.record_usage(owner, asset_id, "media_acquisitions", 1)
             path = self.provider.acquire(source, kind, directory, request.quality, cancelled,
                                          lambda count: self.store.charge_bytes(owner, asset_id, count))
@@ -281,6 +299,14 @@ class VideoService:
             self.store.add_artifact(owner, asset_id, kind, path, mime,
                                     {"source_offset_ms": 0, "duration_ms": duration, "full_source": True,
                                      "quality": request.quality})
+            return path
+
+        def extract_track():
+            video=download("video")
+            if not self.processor.probe(video)["has_audio"]:
+                raise IngestError("NO_AUDIO","Video contains no audio track.",stage="transcribing")
+            path=self.processor.extract_audio(video,directory/"sound.wav",cancelled=cancelled)
+            self.store.add_artifact(owner,asset_id,"audio",path,"audio/wav",{"source_offset_ms":0,"full_source":True})
             return path
 
         def process_transcript():
@@ -304,12 +330,23 @@ class VideoService:
                 duration = metadata.duration_ms
                 processed = [[0, duration]] if duration else []
             except IngestError as error:
-                if error.code != "NO_CAPTIONS":
+                if error.code not in {"NO_CAPTIONS","CAPTION_FETCH_FAILED","AUTH_REQUIRED"} or (
+                        error.code!="NO_CAPTIONS" and (not self.settings.allow_asr or not metadata.media_available)):
+
                     raise
                 if not self.settings.allow_asr:
                     raise IngestError("NO_CAPTIONS", "No suitable caption track; local ASR is not enabled.",
                                       stage="fetching_captions", next_action="configure_local_asr") from None
-                audio = download("audio")
+                fallback=error.code
+                videos=self.store.artifacts(owner,asset_id,"video")
+                if videos:
+                    audio=self.store.artifact_path(owner,videos[-1]["id"])
+                    if not self.processor.probe(audio)["has_audio"]:
+                        raise IngestError("NO_AUDIO","No audio track for ASR.",stage="transcribing")
+                elif "visual_index" in request.need or "video" in request.need:
+                    audio=download("video")
+                else:
+                    audio = download("audio")
                 target = self._range(self.store.asset(owner, asset_id), request.time_range)
                 stage("transcribing")
                 self.store.record_usage(owner, asset_id, "asr_reserved_ms", target.end_ms - target.start_ms,
@@ -340,7 +377,7 @@ class VideoService:
                 {"processed_ranges_ms": processed, "language": language,
                  "full_source": not used_asr or request.time_range is None,
                  "provenance": "asr" if used_asr else (normalized[0]["provenance"] if normalized else "unknown_caption"),
-                 "warnings": [] if processed else ["PROCESSING_RANGE_UNKNOWN"]}, artifact_id=artifact_id)
+                 "warnings": ([fallback] if used_asr else [])+([] if processed else ["PROCESSING_RANGE_UNKNOWN"])}, artifact_id=artifact_id)
 
         # Captions first means a media failure still leaves useful, truthful partial results.
         ordered = sorted(request.need, key=lambda n: {"transcript": 0, "video": 1, "audio": 2, "visual_index": 3, "clip": 4}[n])
@@ -450,13 +487,18 @@ class VideoService:
                               next_action="restart_read") from None
 
     def read_transcript(self, owner: str, asset_id: str, time_range: TimeRange | None = None,
-                        cursor: str | None = None, limit: int = 100, language: str | None = None) -> dict:
+                        cursor: str | None = None, limit: int = 100, language: str | None = None,
+                        query: str | None = None) -> dict:
         if not 1 <= limit <= 200:
             raise IngestError("LIMIT_EXCEEDED", "Transcript page size must be between 1 and 200.")
         asset = self.store.asset(owner, asset_id)
         arts = self.store.artifacts(owner, asset_id, "transcript")
         if language:
-            arts = [a for a in arts if a["details"].get("language") == language]
+            exact=[a for a in arts if a["details"].get("language")==language]
+            arts=exact or [a for a in arts if a["details"].get("language","").lower().split("-")[0]==language.lower().split("-")[0]]
+            if arts:
+                language=arts[-1]["details"]["language"]
+                arts=[a for a in arts if a["details"]["language"]==language]
         elif arts:
             language = arts[-1]["details"].get("language")
             arts = [a for a in arts if a["details"].get("language") == language]
@@ -476,7 +518,12 @@ class VideoService:
         filtered = [s for s in all_segments if
                     (s["end_ms"] > start or s["start_ms"] == s["end_ms"] >= start)
                     and (end is None or s["start_ms"] < end)]
-        fingerprint = hashlib.sha256(encode([owner, asset_id, "transcript", asset["revision"], start, end,
+        if query is not None:
+            if not query.strip() or len(query)>120:
+                raise IngestError("INVALID_ARGUMENT","Search needs 1 to 120 characters.")
+            needle="".join(query.casefold().split())
+            filtered=[s for s in filtered if needle in "".join(s["text"].casefold().split())]
+        fingerprint = hashlib.sha256(encode([owner, asset_id, "transcript",query, asset["revision"], start, end,
                                             language, [a["id"] for a in arts]]).encode()).hexdigest()
         offset = self._offset(cursor, fingerprint)
         page, chars = [], 0
@@ -500,7 +547,7 @@ class VideoService:
                 "returned_range_ms": [page[0]["start_ms"], max(s["end_ms"] for s in page)] if page else None,
                 "coverage": {"processed_ranges_ms": processed,
                              "unprocessed_ranges_ms": missing_ranges(start, end, processed) if end else None,
-                             "detected_speech_ranges_ms": merge_ranges([[s["start_ms"], s["end_ms"]] for s in filtered])},
+                             "detected_speech_ranges_ms": merge_ranges([[s["start_ms"], s["end_ms"]] for s in page])},
                 "next_cursor": self._cursor({"fingerprint": fingerprint, "offset": next_offset}) if has_more else None,
                 "truncated": has_more, "not_returned_segment_count": len(filtered) - next_offset,
                 "warnings": ["EXTERNAL_CONTENT_IS_UNTRUSTED"] + ([] if end else ["DURATION_UNKNOWN"])}
