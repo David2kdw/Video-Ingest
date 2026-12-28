@@ -132,7 +132,7 @@ def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
         digits = [str(secrets.randbelow(900000) + 100000) for _ in range(3)]
         timestamps = [1250, 7600, 18250]
         rng = secrets.SystemRandom()
-        words = rng.sample("PEAR BIRD STONE MOON SNOW SILK BOAT HORSE LAMP FOX".split(), 3)
+        words = rng.sample(["PEAR", "BIRD", "STONE", "MOON", "SNOW", "SILK", "BOAT", "HORSE", "LAMP", "FOX"], 3)
         colors = rng.sample(list(PALETTE), 3)
         shapes = [secrets.choice(("triangle", "circle", "square")) for _ in digits]
         probe_id, directory = store.create(
@@ -221,6 +221,8 @@ def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
                     )
                 )
                 wav.writeframes(b"\0\0" * (rate // 5))
+            # Constant duration avoids exposing the count through byte size.
+            wav.writeframes(b"\0\0" * ((5-count)*6400))
         return CallToolResult(
             content=[
                 TextContent(
@@ -340,8 +342,9 @@ def main():
     if args.transport == "stdio":
         app.run(transport="stdio")
     else:
-        from server.main import BearerAuth
         import uvicorn
+
+        from server.main import BearerAuth
 
         uvicorn.run(
             BearerAuth(app.streamable_http_app(), os.getenv("VIDEO_INGEST_TOKEN", "")),

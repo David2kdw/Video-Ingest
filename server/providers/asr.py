@@ -72,6 +72,8 @@ class FasterWhisperASR:
         self.loads += 1
 
     def _infer(self, payload, cancelled, deadline):
+        if cancelled():
+            raise IngestError("CANCELLED","ASR cancelled.","transcribing")
         if not self.process or self.process.poll() is not None:
             self.close()
             self._start()

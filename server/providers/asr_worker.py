@@ -89,7 +89,7 @@ def main():
             result = perform(json.loads(line), cache, progress)
         except IngestError as exc:
             result = {"error": exc.as_dict()}
-        except Exception:
+        except Exception:  # noqa: BLE001 - keep decoder paths and model errors private
             result = {
                 "error": IngestError(
                     "ASR_FAILED", "Local inference failed.", "transcribing", next_action="check_local_model"

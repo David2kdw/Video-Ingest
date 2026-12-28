@@ -57,6 +57,13 @@ def build_server(service: VideoService, owner: str = "private") -> FastMCP:
                                            sum(len(block.data) for block in rendered.content if block.type == "image"))
                 return rendered
             if mode == "media":
+                art=result["artifact"]
+                bounds=art.get("range_ms")
+                if art["kind"]=="audio" and bounds and bounds[1]-bounds[0]<=15000 and art["size_bytes"]<=512000:
+                    path=service.store.artifact_path(owner,art["artifact_id"])
+                    raw=await asyncio.to_thread(path.read_bytes)
+                    service.store.artifact(owner,art["artifact_id"])
+                    return delivery.render_audio(result,raw)
                 return delivery.render_artifact_reference(result)
             return delivery.render_text(result)
         except IngestError as error:
@@ -103,7 +110,7 @@ def build_server(service: VideoService, owner: str = "private") -> FastMCP:
 
     @mcp.tool(annotations=read)
     async def read_transcript(asset_id: str, time_range: TimeRange | None = None,
-                              cursor: str | None = None, limit: int = 100,
+                              cursor: str | None = None, limit: int = 24,
                               language: str | None = None) -> CallToolResult:
         """Read prepared original transcript with provenance, source timestamps and coverage. Follow
         next_cursor until null; a page is not a complete video. Silence is distinct from an unprocessed range.
@@ -135,7 +142,7 @@ def build_server(service: VideoService, owner: str = "private") -> FastMCP:
         zoom 1..4. For more resolution prepare video with quality detail first. Observe actual pixels only."""
         return await call(service.get_frame,asset_id,timestamp_ms,radius,crop,zoom,mode="images")
 
-    @mcp.tool(annotations=mutate)
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False,destructiveHint=False,idempotentHint=False,openWorldHint=False))
     async def probe_media(kind:Literal["text","images","audio","video","file"]="images")->CallToolResult:
         """Compatibility test on explicit request. Return probe_id and report only what you perceive.
         images: read digits (strings), words, colors, shapes, timestamps_ms in order. audio: count beeps.
@@ -146,7 +153,8 @@ def build_server(service: VideoService, owner: str = "private") -> FastMCP:
     async def get_media(asset_id: str, kind: Literal["video", "audio", "clip", "transcript"],
                          time_range: TimeRange | None = None) -> CallToolResult:
         """Read an authenticated, expiring file reference plus MIME/size/checksum. New media/clip creation
-        requires prepare_video first. A resource reference is not proof the host read or watched the media."""
+        requires prepare_video first. Prepared audio ranges up to 15s also return native WAV AudioContent.
+        A resource reference is not proof the host read or watched the media."""
         return await call(service.get_media, asset_id, kind, time_range, mode="media")
 
     @mcp.tool(annotations=mutate)
@@ -175,6 +183,14 @@ def build_server(service: VideoService, owner: str = "private") -> FastMCP:
                               next_action="prepare_video") from None
         service.store.artifact(owner, artifact_id)
         return raw
+
+    @mcp.resource("video-ingest-probe://video/{probe_id}",mime_type="video/mp4")
+    async def probe_movie(probe_id:str)->bytes:
+        return (await probes.read_resource("video-ingest-probe://video/"+probe_id))[0].content
+
+    @mcp.resource("video-ingest-probe://file/{probe_id}",mime_type="text/plain")
+    async def probe_document(probe_id:str)->str:
+        return (await probes.read_resource("video-ingest-probe://file/"+probe_id))[0].content
 
     # Preserve per-artifact MIME rather than a fixed template MIME on the wire.
     @mcp._mcp_server.read_resource()

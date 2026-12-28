@@ -155,6 +155,12 @@ class Store:
         """Run only at startup under the process lock, before starting a worker."""
         with self.lock:
             kept = {str(row[0]) for row in self.db.execute("SELECT relative_path FROM artifacts")}
+            for temporary in self.root.glob("preview-*"):
+                if temporary.is_dir() and not temporary.is_symlink():
+                    shutil.rmtree(temporary,ignore_errors=True)
+            for temp in self.root.glob("import_*.*"):
+                if temp.is_file():
+                    temp.unlink(missing_ok=True)
             root = self.root / "assets"
             for path in root.rglob("*"):
                 if path.is_file() and str(path.relative_to(self.root)) not in kept:

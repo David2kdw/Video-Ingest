@@ -4,7 +4,6 @@ import hashlib
 import mimetypes
 import os
 import re
-from pathlib import Path
 
 from server.contracts.models import VideoMetadata, VideoSource
 from server.errors import IngestError
@@ -16,7 +15,7 @@ def resolve_local(service, owner, url, part):
     if (
         not root
         or part not in (None, 1)
-        or not re.fullmatch(r"[\w][\w. ()-]{0,180}\.(mp4|mkv|mov|webm|avi|m4v)", name, re.I)
+        or not re.fullmatch(r"[\w][\w. ()-]{0,180}\.(mp4|mkv|mov|webm|avi|m4v)", name, re.IGNORECASE)
         or re.fullmatch(r"(?i)(?:con|nul|aux|prn|com\d|lpt\d)\..*", name)
     ):
         raise IngestError("UNSAFE_PATH", "Use local:filename.mp4 in the enabled flat inbox.")

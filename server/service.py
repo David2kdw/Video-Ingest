@@ -133,6 +133,7 @@ class VideoService:
         metadata = VideoMetadata.model_validate(asset["metadata"])
         arts = self.store.artifacts(owner, asset_id)
         kinds = {a["kind"] for a in arts}
+        sampled=sorted({a["details"]["timestamp_ms"] for a in arts if a["kind"]=="frame"})
         return {"schema_version": "1.0", "asset_id": asset_id, "asset_revision": asset["revision"],
                 "source": asset["source"], "metadata": {"title": metadata.title,"author":metadata.author,
                     "description":metadata.description,"part_count":len(metadata.parts) or None,
@@ -148,7 +149,7 @@ class VideoService:
                               for kind in ("transcript", "video", "audio", "visual_index", "clip")},
                 "coverage": {"transcript_processed_ranges_ms": merge_ranges([r for a in arts if a["kind"] == "transcript"
                                 for r in a["details"].get("processed_ranges_ms", [])]),
-                             "visual_sampled_timestamps_ms": sorted({a["details"]["timestamp_ms"] for a in arts if a["kind"] == "frame"}),
+                             "visual_sampled_timestamps_ms": sampled[:48], "sample_count":len(sampled),
                              "visual_exhaustive": False},
                 "warnings": metadata.warnings + (["VISUALS_ARE_SPARSE_SAMPLES"] if "visual_index" in kinds else []),
                 "expires_at": asset["expires"], "usage": self.store.usage(owner, asset_id),
@@ -342,7 +343,7 @@ class VideoService:
             target = request.time_range
             for art in existing:
                 details = art["details"]
-                if request.language and details.get("language") != request.language:
+                if request.language and details.get("language","").lower().split("-")[0] != request.language.lower().split("-")[0]:
                     continue
                 if target is None and details.get("full_source"):
                     return
@@ -375,8 +376,11 @@ class VideoService:
                     audio = download("audio")
                 target = self._range(self.store.asset(owner, asset_id), request.time_range)
                 stage("transcribing")
-                self.store.record_usage(owner, asset_id, "asr_reserved_ms", target.end_ms - target.start_ms,
-                                        limit=self.settings.max_duration_ms)
+                # Track spent attempts separately. Interrupted requests must be retryable.
+                self.store.record_usage(owner, asset_id, "asr_reserved_ms", target.end_ms-target.start_ms)
+                used=self.store.usage(owner,asset_id).get("asr_completed_ms",0)
+                if used+target.end_ms-target.start_ms>self.settings.max_duration_ms:
+                    raise IngestError("BUDGET_EXCEEDED","ASR duration budget reached.")
                 wav = self.processor.extract_audio(audio, directory / "asr.wav", target, cancelled=cancelled)
                 if self.asr is None:
                     from server.providers.asr import FasterWhisperASR
@@ -418,7 +422,11 @@ class VideoService:
                     elif need == "video":
                         download("video")
                     elif need == "audio":
-                        audio = download("audio")
+                        videos=self.store.artifacts(owner,asset_id,"video")
+                        if request.time_range and videos:
+                            audio=self.store.artifact_path(owner,videos[-1]["id"])
+                        else:
+                            audio=download("audio")
                         if request.time_range:
                             stage("sampling")
                             path = self.processor.extract_audio(audio, directory / "audio-range.wav",
@@ -532,6 +540,11 @@ class VideoService:
             raise IngestError("PROCESSING_REQUIRED", "Transcript has not been prepared for this language.", next_action="prepare_video")
         processed = merge_ranges([r for a in arts for r in a["details"].get("processed_ranges_ms", [])])
         segments_by_id = {}
+        # A full result
+        # makes prior partial transcriptions redundant.
+        full=[a for a in arts if a["details"].get("full_source")]
+        if full:
+            arts=full[-1:]
         for art in arts:
             segments = json.loads(self.store.artifact_path(owner, art["id"]).read_text(encoding="utf-8"))
             for segment in segments:
@@ -606,7 +619,7 @@ class VideoService:
         next_offset = offset + len(chosen)
         transcript = None
         try:
-            if not contact_sheet:
+            if not contact_sheet and chosen:
                 first,last=chosen[0]["details"]["timestamp_ms"],chosen[-1]["details"]["timestamp_ms"]
                 window=TimeRange(start_ms=max(time_range.start_ms,first-1500),end_ms=min(time_range.end_ms,last+2000))
                 if window.end_ms-window.start_ms <= 60000:
@@ -641,8 +654,7 @@ class VideoService:
         if (timestamp_ms<0 or timestamp_ms >= (asset["metadata"].get("duration_ms") or self.settings.max_duration_ms)
                 or not 0<=radius<=2 or not 1<=zoom<=4):
             raise IngestError("INVALID_RANGE","Use an in-range millisecond, radius 0..2 and zoom 1..4.")
-        if crop is not None:
-            if (len(crop)!=4 or not all(0<=v<=1 for v in crop) or min(crop[2:])<.001
+        if crop is not None and (len(crop)!=4 or not all(0<=v<=1 for v in crop) or min(crop[2:])<.001
                     or crop[0]+crop[2]>1 or crop[1]+crop[3]>1):
                 raise IngestError("INVALID_RANGE","Use normalized [left,top,width,height] inside the frame.")
         videos=self.store.artifacts(owner,asset_id,"video")

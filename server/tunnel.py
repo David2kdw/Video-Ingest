@@ -15,7 +15,7 @@ CLIENT = ROOT / ".tools/tunnel-client.exe"
 SHA = "c1a06b0ee0f6f5c50eef66069d97a1936188420717f20f9461e39d5f127932a4"
 
 
-def launch_args(action, target="server"):
+def launch_args(action, target="managed"):
     with CLIENT.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != SHA:
             raise ValueError("Reinstall tunnel-client")
@@ -45,19 +45,19 @@ def launch_args(action, target="server"):
         if k in {"PATH", "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"}
     }
     env.update(CONTROL_PLANE_API_KEY=reveal("runtime"), PYTHONUTF8="1")
-    return dict(
-        args=[str(CLIENT), action, "--profile-file", str(profile)],
-        env=env,
-        cwd=ROOT,
-        stdin=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
+    return {
+        "args": [str(CLIENT), action, "--profile-file", str(profile)],
+        "env": env,
+        "cwd": ROOT,
+        "stdin": subprocess.DEVNULL,
+        "creationflags": subprocess.CREATE_NO_WINDOW,
+    }
 
 
-def doctor(target="server"):
+def doctor(target="managed"):
     options = launch_args("doctor", target)
     options["args"].append("--explain")
-    result = subprocess.run(**options, capture_output=True, timeout=60)
+    result = subprocess.run(**options, capture_output=True, timeout=60, check=False)
     checks = re.findall(rb"^CHECK\s+(\w+)\s+(PASS|FAIL|SKIP)\b", result.stdout, re.MULTILINE)
     return {"ok": result.returncode == 0, "checks": {k.decode(): v.decode() for k, v in checks}}
 

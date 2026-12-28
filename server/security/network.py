@@ -12,8 +12,8 @@ import hmac
 import http.client
 import io
 import ipaddress
-import secrets
 import os
+import secrets
 import select
 import socket
 import socketserver

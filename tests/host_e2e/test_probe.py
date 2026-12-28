@@ -153,8 +153,8 @@ async def test_audio_probe_has_real_pcm_and_private_beep_count(tmp_path):
                         "private_ground_truth.json").read_text())["truth"]
     with wave.open(io.BytesIO(base64.b64decode(result.content[1].data)), "rb") as audio:
         assert audio.getframerate() == 16000
-        assert audio.getnframes() == truth["beep_count"] * 6400
-        assert set(audio.readframes(audio.getnframes())) != {0}
+        assert audio.getnframes() == 5 * 6400
+        assert sum(any(audio.readframes(6400)) for _ in range(5)) == truth["beep_count"]
 
 
 @pytest.mark.asyncio

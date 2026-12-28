@@ -11,7 +11,6 @@ if os.name == "nt":
     os.environ["PATH"] = str(PROJECT_ROOT / ".tools") + os.pathsep + os.environ["PATH"]
 
 
-
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path = field(default_factory=lambda: PROJECT_ROOT / ".runtime")
@@ -31,6 +30,7 @@ class Settings:
     asr_device: str = "cuda"
     asr_compute: str = "float16"
     asr_idle_seconds: int = 180
+    managed: bool = False
     use_cookies: bool = False
     asr_model_path: str | None = None
     allow_asr: bool = False
@@ -41,24 +41,42 @@ class Settings:
         if not root.is_relative_to(PROJECT_ROOT) or root == PROJECT_ROOT:
             raise ValueError("data_dir must be a subdirectory of this workspace")
         object.__setattr__(self, "data_dir", root)
-        for key in ("max_duration_ms", "max_download_bytes", "max_disk_bytes", "max_frames", "overview_frames",
-                    "detail_max_ms", "ttl_seconds", "job_timeout_seconds", "max_image_response_bytes",
-                    "max_transcript_chars", "max_queued_jobs", "max_assets"):
+        for key in (
+            "max_duration_ms",
+            "max_download_bytes",
+            "max_disk_bytes",
+            "max_frames",
+            "overview_frames",
+            "detail_max_ms",
+            "ttl_seconds",
+            "job_timeout_seconds",
+            "max_image_response_bytes",
+            "max_transcript_chars",
+            "max_queued_jobs",
+            "max_assets",
+        ):
             if getattr(self, key) <= 0:
                 raise ValueError(f"{key} must be positive")
-        if self.asr_device not in ("cuda","cpu") or self.asr_compute not in ("float16","int8_float16","int8") or self.asr_idle_seconds<1:
+        if (
+            self.asr_device not in ("cuda", "cpu")
+            or self.asr_compute not in ("float16", "int8_float16", "int8")
+            or self.asr_idle_seconds < 1
+        ):
             raise ValueError("Unsupported ASR configuration")
         if self.max_frames > 6:
             raise ValueError("max_frames cannot exceed the six-image protocol budget")
 
     @classmethod
     def from_env(cls):
-        model=os.getenv("VIDEO_INGEST_ASR_MODEL",str(PROJECT_ROOT/".models/large-v3-turbo"))
-        return cls(inbox=PROJECT_ROOT/"inbox" if os.getenv("VIDEO_INGEST_INBOX")=="1" else None,
-                   asr_device=os.getenv("VIDEO_INGEST_DEVICE","cuda"),
-                   asr_compute=os.getenv("VIDEO_INGEST_COMPUTE","float16"),
-                   asr_idle_seconds=int(os.getenv("VIDEO_INGEST_IDLE","180")),
-                   use_cookies=os.getenv("VIDEO_INGEST_COOKIES")=="1",
-                   data_dir=Path(os.getenv("VIDEO_INGEST_DATA_DIR", str(PROJECT_ROOT / ".runtime"))),
-                   asr_model_path=model,
-                   allow_asr=os.getenv("VIDEO_INGEST_ALLOW_ASR") == "1")
+        model = os.getenv("VIDEO_INGEST_ASR_MODEL", str(PROJECT_ROOT / ".models/large-v3-turbo"))
+        return cls(
+            managed=os.getenv("VIDEO_INGEST_MANAGED") == "1",
+            inbox=PROJECT_ROOT / "inbox" if os.getenv("VIDEO_INGEST_INBOX") == "1" else None,
+            asr_device=os.getenv("VIDEO_INGEST_DEVICE", "cuda"),
+            asr_compute=os.getenv("VIDEO_INGEST_COMPUTE", "float16"),
+            asr_idle_seconds=int(os.getenv("VIDEO_INGEST_IDLE", "180")),
+            use_cookies=os.getenv("VIDEO_INGEST_COOKIES") == "1",
+            data_dir=Path(os.getenv("VIDEO_INGEST_DATA_DIR", str(PROJECT_ROOT / ".runtime"))),
+            asr_model_path=model,
+            allow_asr=os.getenv("VIDEO_INGEST_ALLOW_ASR") == "1",
+        )

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from mcp.types import CallToolResult, ImageContent, ResourceLink, TextContent
+from mcp.types import AudioContent, CallToolResult, ImageContent, ResourceLink, TextContent
 from PIL import Image, UnidentifiedImageError
 
 from server.config import PROJECT_ROOT
@@ -104,6 +104,13 @@ class HostDeliveryAdapter:
                                         data=base64.b64encode(raw).decode("ascii")))
         content[0] = TextContent(type="text", text=json.dumps(clean, ensure_ascii=False))
         return self._bounded(CallToolResult(content=content, structuredContent=clean))
+
+    def render_audio(self, payload:dict, raw:bytes) -> CallToolResult:
+        if len(raw)>512000 or raw[:4]!=b"RIFF" or raw[8:12]!=b"WAVE":
+            raise IngestError("LIMIT_EXCEEDED","Expected up to 15 seconds of prepared PCM audio.")
+        result=self.render_artifact_reference(payload)
+        result.content.append(AudioContent(type="audio",mimeType="audio/wav",data=base64.b64encode(raw).decode()))
+        return self._bounded(result)
 
     def render_artifact_reference(self, payload: dict) -> CallToolResult:
         clean = self._payload(payload)

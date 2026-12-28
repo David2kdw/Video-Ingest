@@ -43,7 +43,7 @@ class YtDlpProvider:
 
             cookies=[]
             if self.settings.use_cookies:
-                from server.vault import home,reveal,cookie_list
+                from server.vault import cookie_list, home, reveal
                 if (home()/(source.platform+".dpapi")).exists():
                     cookies=cookie_list(source.platform,reveal(source.platform))
             payload = {"cookies":cookies,"source": source.model_dump(), "operation": operation, "proxy": proxy.url,
