@@ -1,10 +1,10 @@
 {
-  "recorded_at": "2026-09-22T18:29:43.721923+00:00",
+  "recorded_at": "2026-12-28T12:24:28.349976+00:00",
   "status": "passed",
   "checks": [
     "stdio MCP from another working directory",
     "HTTP MCP initialization and tools",
-    "eight expected tools",
+    "eleven expected tools",
     "structured errors",
     "HTTP bearer authentication",
     "artifact endpoint authentication",

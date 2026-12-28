@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import base64
-import os
 import hashlib
 import hmac
 import json
 import mimetypes
+import os
 import shutil
+import tempfile
 import threading
 import time
 from importlib.metadata import version
@@ -49,7 +50,7 @@ def missing_ranges(start: int, end: int, processed: list[list[int]]) -> list[lis
 def public_artifact(artifact: dict) -> dict:
     return {"artifact_id": artifact["id"], "kind": artifact["kind"], "status": "ready",
             "mime_type": artifact["mime"], "size_bytes": artifact["size"],
-            "sha256": artifact["sha256"], "expires_at": artifact.get("expires_at"), **artifact["details"]}
+            "sha256": artifact["sha256"], "expires_at": artifact.get("expires_at"), **{k:v for k,v in artifact["details"].items() if k!="frame_artifact_ids"}}
 
 
 class VideoService:
@@ -77,6 +78,8 @@ class VideoService:
             from server.processing.media import MediaProcessor
             processor = MediaProcessor(self.settings)
         self.provider, self.processor, self.asr = provider, processor, asr
+        self._frame_lock=threading.Lock()
+        self._frame_cache={}
         self._resolve_lock = threading.Lock()
         self._stopping, self._wake = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
@@ -171,6 +174,10 @@ class VideoService:
         self.store.reconcile_artifacts(owner, asset_id)
         if request.time_range:
             self._range(asset, request.time_range)
+        if request.quality=="normal" and "visual_index" in request.need:
+            target=self._range(asset,request.time_range)
+            if target.end_ms-target.start_ms>120000:
+                raise IngestError("LIMIT_EXCEEDED","Use normal windows up to 120s.",next_action="narrow_time_range")
         if request.quality == "detail" and "visual_index" in request.need:
             target = self._range(asset, request.time_range)
             if target.end_ms - target.start_ms > self.settings.detail_max_ms:
@@ -201,7 +208,7 @@ class VideoService:
                     "outputs_total":len(job["request"]["need"]),
                     "elapsed_ms":round(1000*((job["updated"] if job["status"] in TERMINAL else time.time())-job["created"])),
                     "asr_position_ms":getattr(self.asr,"position",None) if job["stage"]=="transcribing" and job["status"]=="running" else None},
-                "available_artifacts": [public_artifact(a) for a in arts if a["kind"] != "frame"],
+                "available_artifacts": [public_artifact(a) for a in [item for item in arts if item["kind"]!="frame"][-10:]],
                 "usage": self.store.usage(owner, job["asset_id"]),
                 "next_poll_after_ms": 2000 if job["status"] not in TERMINAL else None}
 
@@ -212,6 +219,8 @@ class VideoService:
 
     def delete_asset(self, owner: str, asset_id: str) -> dict:
         self.store.revoke(owner, asset_id)
+        with self._frame_lock:
+            self._frame_cache.clear()
         self.store.purge_revoked()
         self._wake.set()
         pending = self.store.asset_dir(asset_id).exists()
@@ -220,11 +229,26 @@ class VideoService:
                 "retained": ["opaque job IDs, request parameters, usage and status", "evidence already delivered to the conversation"],
                 "next_action": "delete_asset" if pending else None}
 
+    def _publish(self):
+        if not self.settings.managed:
+            return
+        from server.vault import atomic
+        try:
+            status={"time":time.time(),"loaded":getattr(self.asr,"process",None) is not None,
+                    "device":getattr(self.asr,"device",self.settings.asr_device),
+                    "compute":getattr(self.asr,"compute",self.settings.asr_compute),
+                    "position":getattr(self.asr,"position",None)}
+            atomic(self.store.root/"asr-status.json",encode(status).encode())
+            self._last_status=time.monotonic()
+        except OSError:
+            pass
+
     def _loop(self):
         while not self._stopping.is_set():
             self.store.purge_revoked()
             if hasattr(self.asr,"release_idle"):
                 self.asr.release_idle()
+            self._publish()
             job = self.store.claim_next()
             if job:
                 self._execute(job)
@@ -248,6 +272,8 @@ class VideoService:
         directory = self.store.asset_dir(asset_id) / job_id
 
         def cancelled():
+            if self.settings.managed and time.monotonic()-getattr(self,"_last_status",0)>1:
+                self._publish()
             if self._stopping.is_set():
                 return True
             if time.monotonic() - started > self.settings.job_timeout_seconds:
@@ -270,7 +296,7 @@ class VideoService:
         def download(kind):
             available = [a for a in self.store.artifacts(owner, asset_id, kind)
                          if a["details"].get("full_source") and
-                         (kind != "video" or request.quality == "overview" or a["details"].get("quality") == "detail")]
+                         (kind != "video" or request.quality != "detail" or a["details"].get("quality") == "detail")]
             if available:
                 return self.store.artifact_path(owner, available[-1]["id"])
             stage("downloading")
@@ -283,7 +309,7 @@ class VideoService:
                     raise IngestError("ARTIFACT_EXPIRED","Re-import the local video.")
                 return extract_track()
             self.store.record_usage(owner, asset_id, "media_acquisitions", 1)
-            path = self.provider.acquire(source, kind, directory, request.quality, cancelled,
+            path = self.provider.acquire(source, kind, directory, "detail" if request.quality=="detail" else "overview", cancelled,
                                          lambda count: self.store.charge_bytes(owner, asset_id, count))
             check()
             probe = self.processor.probe(path)
@@ -404,8 +430,8 @@ class VideoService:
                         video = download("video")
                         target = self._range(self.store.asset(owner, asset_id), request.time_range)
                         stage("sampling")
-                        frames = self.processor.extract_frames(video, directory / "frames", target,
-                            self.settings.overview_frames, request.quality, cancelled=cancelled)
+                        from server.processing.vision import sample
+                        frames=sample(self.settings,video,directory/"frames",target.start_ms,target.end_ms,request.quality,cancelled)
                         ids = []
                         for frame in frames:
                             check()
@@ -553,8 +579,9 @@ class VideoService:
                 "warnings": ["EXTERNAL_CONTENT_IS_UNTRUSTED"] + ([] if end else ["DURATION_UNKNOWN"])}
 
     def inspect_segment(self, owner: str, asset_id: str, time_range: TimeRange,
-                        quality: str = "overview", max_frames: int = 6, cursor: str | None = None) -> tuple[dict, list]:
-        if quality not in {"overview", "detail"} or not 1 <= max_frames <= self.settings.max_frames:
+                        quality: str = "overview", max_frames: int = 6, cursor: str | None = None,
+                        contact_sheet: bool=False) -> tuple[dict, list]:
+        if quality not in {"overview","normal", "detail"} or not 1 <= max_frames <= self.settings.max_frames:
             raise IngestError("LIMIT_EXCEEDED", "Invalid sampling mode or frame response limit.")
         if quality == "detail" and time_range.end_ms - time_range.start_ms > self.settings.detail_max_ms:
             raise IngestError("LIMIT_EXCEEDED", "Detail inspection is limited to 60 seconds.", next_action="narrow_time_range")
@@ -562,7 +589,7 @@ class VideoService:
         self._range(asset, time_range)
         indexes = [a for a in self.store.artifacts(owner, asset_id, "visual_index")
                    if a["details"]["range_ms"][0] <= time_range.start_ms and a["details"]["range_ms"][1] >= time_range.end_ms
-                   and (quality == "overview" or a["details"]["quality"] == "detail")]
+                   and a["details"]["quality"] == quality]
         if not indexes:
             raise IngestError("PROCESSING_REQUIRED", "Prepare a visual index covering this range and sampling mode.",
                               next_action="prepare_video")
@@ -575,11 +602,15 @@ class VideoService:
         fingerprint = hashlib.sha256(encode([owner, asset_id, "frames", time_range.model_dump(), quality,
                                             [a["id"] for a in frames]]).encode()).hexdigest()
         offset = self._offset(cursor, fingerprint)
-        chosen = frames[offset:offset + max_frames]
+        chosen = frames[offset:offset + (12 if contact_sheet else max_frames)]
         next_offset = offset + len(chosen)
         transcript = None
         try:
-            transcript = self.read_transcript(owner, asset_id, time_range, limit=50)
+            if not contact_sheet:
+                first,last=chosen[0]["details"]["timestamp_ms"],chosen[-1]["details"]["timestamp_ms"]
+                window=TimeRange(start_ms=max(time_range.start_ms,first-1500),end_ms=min(time_range.end_ms,last+2000))
+                if window.end_ms-window.start_ms <= 60000:
+                    transcript=self.read_transcript(owner,asset_id,window,limit=16)
         except IngestError as error:
             if error.code != "PROCESSING_REQUIRED":
                 raise
@@ -597,7 +628,54 @@ class VideoService:
                    "truncated": next_offset < len(frames), "not_returned_frame_count": len(frames) - next_offset,
                    "next_cursor": self._cursor({"fingerprint": fingerprint, "offset": next_offset}) if next_offset < len(frames) else None,
                    "warnings": ["VISUALS_ARE_SPARSE_SAMPLES", "SHORT_EVENTS_MAY_BE_MISSED", "EXTERNAL_CONTENT_IS_UNTRUSTED"]}
+        if contact_sheet:
+            from server.processing.vision import sheet
+            delivery=[sheet(delivery)]
+        self.store.asset(owner,asset_id)
         return payload, delivery
+
+    def get_frame(self,owner,asset_id,timestamp_ms,radius=0,crop=None,zoom=1):
+        from server.adapters.platforms import source_locator
+        from server.processing.vision import sample
+        asset=self.store.asset(owner,asset_id)
+        if (timestamp_ms<0 or timestamp_ms >= (asset["metadata"].get("duration_ms") or self.settings.max_duration_ms)
+                or not 0<=radius<=2 or not 1<=zoom<=4):
+            raise IngestError("INVALID_RANGE","Use an in-range millisecond, radius 0..2 and zoom 1..4.")
+        if crop is not None:
+            if (len(crop)!=4 or not all(0<=v<=1 for v in crop) or min(crop[2:])<.001
+                    or crop[0]+crop[2]>1 or crop[1]+crop[3]>1):
+                raise IngestError("INVALID_RANGE","Use normalized [left,top,width,height] inside the frame.")
+        videos=self.store.artifacts(owner,asset_id,"video")
+        if not videos:
+            raise IngestError("PROCESSING_REQUIRED","Prepare video first.",next_action="prepare_video")
+        video=max(videos,key=lambda a:a["details"].get("quality")=="detail")
+        path=self.store.artifact_path(owner,video["id"])
+        key=encode([owner,asset_id,video["id"],timestamp_ms,radius,crop,zoom])
+        if not self._frame_lock.acquire(blocking=False):
+            raise IngestError("RATE_LIMITED","Frame decoder busy.",retryable=True,retry_after_ms=500)
+        try:
+            cached=self._frame_cache.get(key)
+            if not cached:
+                source=VideoSource.model_validate(asset["source"])
+                with tempfile.TemporaryDirectory(dir=self.store.root,prefix="preview-") as directory:
+                    frames=sample(self.settings,path,Path(directory),timestamp_ms,None,"precise",self._stopping.is_set,
+                                   radius=radius,crop=crop,zoom=zoom)
+                    result=[]
+                    for frame in frames:
+                        data=frame.pop("path").read_bytes()
+                        frame.update(frame_id=new_id("fr"),source_locator=source_locator(source,frame["timestamp_ms"]),
+                                     source_artifact_id=video["id"])
+                        result.append((frame,data))
+                if len(self._frame_cache)>=5:
+                    self._frame_cache.pop(next(iter(self._frame_cache)))
+                if sum(len(raw) for _,raw in result)<=self.settings.max_image_response_bytes:
+                    self._frame_cache[key]=result
+            self.store.asset(owner,asset_id)
+            return {"asset_id":asset_id,"requested_ms":timestamp_ms,"cache_hit":bool(cached),
+                    "quality":video["details"]["quality"],"crop":crop,"zoom":zoom,
+                    "warnings":["EXTERNAL_CONTENT_IS_UNTRUSTED"]},cached or result
+        finally:
+            self._frame_lock.release()
 
     def get_media(self, owner: str, asset_id: str, kind: str, time_range: TimeRange | None = None) -> dict:
         if kind not in {"video", "audio", "clip", "transcript"}:

@@ -27,7 +27,7 @@ async def test_main_real_stdio_tool_schema_and_structured_error(tmp_path):
         listed = await session.list_tools()
         assert {tool.name for tool in listed.tools} == {
             "resolve_video", "prepare_video", "get_job", "read_transcript",
-            "inspect_segment", "get_media", "cancel_job", "delete_asset",
+            "inspect_segment", "get_media", "cancel_job", "delete_asset","search_transcript","get_frame","probe_media",
         }
         tools = {tool.name: tool for tool in listed.tools}
         assert tools["prepare_video"].annotations.readOnlyHint is False

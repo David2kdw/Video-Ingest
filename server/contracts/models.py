@@ -88,7 +88,7 @@ class PrepareRequest(Contract):
     need: list[Literal["transcript", "visual_index", "audio", "video", "clip"]] = Field(min_length=1)
     time_range: TimeRange | None = None
     language: str | None = Field(default=None, max_length=32, pattern=r"^[a-zA-Z0-9_-]+$")
-    quality: Literal["overview", "detail"] = "overview"
+    quality: Literal["overview","normal", "detail"] = "overview"
 
     @model_validator(mode="after")
     def validate_range(self):

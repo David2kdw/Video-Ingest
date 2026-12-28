@@ -47,6 +47,7 @@
           "default": "overview",
           "enum": [
             "overview",
+            "normal",
             "detail"
           ],
           "title": "Quality",

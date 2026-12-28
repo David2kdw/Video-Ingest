@@ -18,7 +18,7 @@ from mcp.client.streamable_http import streamablehttp_client
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {"resolve_video", "prepare_video", "get_job", "read_transcript", "inspect_segment",
-            "get_media", "cancel_job", "delete_asset"}
+            "get_media", "cancel_job", "delete_asset","search_transcript","get_frame","probe_media"}
 
 
 async def check_session(read, write):
@@ -26,7 +26,7 @@ async def check_session(read, write):
         await session.initialize()
         tools = await session.list_tools()
         if {tool.name for tool in tools.tools} != EXPECTED:
-            raise RuntimeError("The server did not expose the expected eight tools")
+            raise RuntimeError("The server did not expose the expected eleven tools")
         response = await session.call_tool("resolve_video", {"url": "https://unsupported.example/video"})
         if not response.isError or response.structuredContent["error"]["code"] != "UNSUPPORTED_PLATFORM":
             raise RuntimeError("Structured tool error handling failed")
@@ -93,13 +93,13 @@ def main():
         asyncio.run(verify(Path(directory)))
     record = {"recorded_at": datetime.now(UTC).isoformat(), "status": "passed",
               "checks": ["stdio MCP from another working directory", "HTTP MCP initialization and tools",
-                         "eight expected tools", "structured errors", "HTTP bearer authentication",
+                         "eleven expected tools", "structured errors", "HTTP bearer authentication",
                          "artifact endpoint authentication", "ffmpeg and ffprobe available"],
               "scope": "Local deployment; target ChatGPT account and remote gateway not tested"}
     destination = ROOT / "docs/runs/deployment-verification.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(record, indent=2) + "\n")
-    print("PASS: stdio and authenticated HTTP deployments expose all eight tools.")
+    print("PASS: stdio and authenticated HTTP deployments expose all eleven tools.")
 
 
 if __name__ == "__main__":

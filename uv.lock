@@ -1675,6 +1675,7 @@ name = "video-ingest"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "av" },
     { name = "httpx" },
     { name = "mcp" },
     { name = "pillow" },
@@ -1704,6 +1705,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "av", specifier = ">=16,<19" },
     { name = "av", marker = "extra == 'asr'", specifier = "<19" },
     { name = "av", marker = "extra == 'windows'", specifier = "==18.1.1" },
     { name = "faster-whisper", marker = "extra == 'asr'", specifier = ">=1.2,<2" },

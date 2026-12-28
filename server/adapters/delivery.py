@@ -57,7 +57,7 @@ class HostDeliveryAdapter:
             structuredContent=clean,
         ))
 
-    def render_images(self, payload: dict, frames: list[tuple[dict, Path]]) -> CallToolResult:
+    def render_images(self, payload: dict, frames: list[tuple[dict, Path | bytes]]) -> CallToolResult:
         if not self.profile.images:
             raise IngestError("CLIENT_MODALITY_UNSUPPORTED", "This client profile disables images.",
                               stage="delivery", next_action="configure_verified_client")
@@ -69,14 +69,16 @@ class HostDeliveryAdapter:
         content: list = [TextContent(type="text", text="")]
         running_bytes = 0
         for frame, path in frames:
-            path = path.resolve()
-            if not path.is_relative_to(PROJECT_ROOT):
+            if isinstance(path,bytes):
+                raw=path
+            elif not path.resolve().is_relative_to(PROJECT_ROOT):
                 raise IngestError("UNSAFE_PATH", "Image evidence must remain within the workspace.",
                                   stage="delivery")
-            if path.stat().st_size > self.max_bytes:
+            elif path.stat().st_size > self.max_bytes:
                 raise IngestError("LIMIT_EXCEEDED", "An image exceeds the response budget.",
                                   stage="delivery", next_action="reduce_range_or_page_size")
-            raw = path.read_bytes()
+            else:
+                raw = path.read_bytes()
             running_bytes += 4 * ((len(raw) + 2) // 3)
             if running_bytes > self.max_bytes:
                 raise IngestError("LIMIT_EXCEEDED", "Images exceed the response budget.",
