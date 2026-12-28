@@ -128,7 +128,7 @@ class MediaProcessor:
         pattern = output_dir / "frame-%04d.jpg"
         self._run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-threads", "2", *self._input(path),
                    "-vf", f"select={selection},scale={out_width}:{out_height}", "-filter_threads", "1",
-                   "-vsync", "vfr", "-frames:v", str(len(chosen)), "-q:v", "2",
+                   "-fps_mode", "vfr", "-frames:v", str(len(chosen)), "-q:v", "2",
                    "-threads", "2", str(pattern)], cancelled)
         result = []
         for number, (timestamp, _) in enumerate(chosen, 1):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 from pathlib import Path
 
@@ -12,7 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--asr", action="store_true", help="Enable the explicitly provisioned English ASR model")
     args = parser.parse_args()
-    python = ROOT / ".venv/bin/python"
+    python = ROOT / (".venv/Scripts/python.exe" if os.name=="nt" else ".venv/bin/python")
     if not python.is_file():
         parser.error("Create .venv with uv sync --frozen --group dev first")
     config = {"command": str(python), "args": [str(ROOT / "scripts/run_server.py")], "cwd": str(ROOT)}

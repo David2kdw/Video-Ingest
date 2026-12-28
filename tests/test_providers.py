@@ -193,9 +193,9 @@ def test_provisioned_deno_denies_files_network_subprocess_and_environment(tmp_pa
     await attempt("url_import", () => import(new URL(SECRET_URL), {with:{type:"json"}}));
     await attempt("network", () => fetch("http://127.0.0.1/"));
     await attempt("environment", () => Deno.env.get("PATH"));
-    await attempt("subprocess", () => new Deno.Command("echo", {args:["test"]}).output());
+    await attempt("subprocess", () => new Deno.Command(TEST_COMMAND, {args:["--version"]}).output());
     console.log(JSON.stringify(results));
-    '''.replace("SECRET_PATH", json.dumps(str(secret))).replace("SECRET_URL", json.dumps(secret.as_uri()))
+    '''.replace("TEST_COMMAND", json.dumps(sys.executable)).replace("SECRET_PATH", json.dumps(str(secret))).replace("SECRET_URL", json.dumps(secret.as_uri()))
     wrapper = '''
 import subprocess, sys
 from server.providers.js_runtime import DENO_PATH, DENO_ARGUMENTS, isolated_script

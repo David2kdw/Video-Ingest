@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import base64
-import fcntl
+import os
 import hashlib
 import hmac
 import json
@@ -59,8 +59,14 @@ class VideoService:
         self.store = Store(self.settings)
         self._worker_lock = (self.store.root / "worker.lock").open("a+")
         try:
-            fcntl.flock(self._worker_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if os.name == "nt":
+                import msvcrt
+                self._worker_lock.seek(0)
+                msvcrt.locking(self._worker_lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._worker_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
             self._worker_lock.close()
             self.store.close()
             raise RuntimeError("This data directory already has a worker; use exactly one server process.") from None
@@ -89,7 +95,6 @@ class VideoService:
             if self._thread.is_alive():
                 raise RuntimeError("Worker has not stopped; data directory remains locked.")
         self.store.close()
-        fcntl.flock(self._worker_lock, fcntl.LOCK_UN)
         self._worker_lock.close()
 
     def resolve_video(self, owner: str, url: str, part: int | None = None) -> dict:

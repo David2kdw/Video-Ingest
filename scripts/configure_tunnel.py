@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shlex
 import shutil
@@ -22,7 +23,7 @@ def main() -> int:
     client = shutil.which(args.client)
     if not client:
         parser.error("Install the official tunnel-client or specify --client /path/to/tunnel-client")
-    python = ROOT / ".venv/bin/python"
+    python = ROOT / (".venv/Scripts/python.exe" if os.name=="nt" else ".venv/bin/python")
     if not python.is_file():
         parser.error("Create the project environment with uv sync --frozen first")
     launcher = ROOT / "scripts" / ("run_probe.py" if args.target == "probe" else "run_server.py")

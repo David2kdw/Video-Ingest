@@ -7,6 +7,9 @@ from pathlib import Path
 from server.contracts.models import ClientProfile
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if os.name == "nt":
+    os.environ["PATH"] = str(PROJECT_ROOT / ".tools") + os.pathsep + os.environ["PATH"]
+
 
 
 @dataclass(frozen=True)

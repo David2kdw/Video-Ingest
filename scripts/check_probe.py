@@ -95,6 +95,8 @@ async def verify(directory: Path, results: dict):
     async with stdio_client(parameters) as (read, write):
         results["stdio"] = await check_session(read, write, stdio_dir)
 
+    env["VIDEO_INGEST_TOKEN"]=secrets.token_urlsafe(32)
+    headers={"Authorization":"Bearer "+env["VIDEO_INGEST_TOKEN"]}
     http_dir = directory / "http"
     http_dir.mkdir(mode=0o700)
     with socket.socket() as port_socket:
@@ -112,14 +114,14 @@ async def verify(directory: Path, results: dict):
                         raise RuntimeError("HTTP probe exited before becoming ready")
                     try:
                         response = await client.get(url)
-                        if response.status_code in {400, 406}:
+                        if response.status_code == 401:
                             break
                     except httpx.TransportError:
                         pass
                     await asyncio.sleep(0.1)
                 else:
                     raise RuntimeError("HTTP probe did not become ready")
-            async with streamablehttp_client(url) as (read, write, _):
+            async with streamablehttp_client(url,headers=headers) as (read, write, _):
                 results["http_loopback"] = await check_session(read, write, http_dir)
         finally:
             if process.returncode is None:

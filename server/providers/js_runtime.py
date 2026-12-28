@@ -12,6 +12,9 @@ from server.errors import IngestError
 
 DENO_PATH = PROJECT_ROOT / ".tools" / "deno-2.9.7" / "deno"
 DENO_SHA256 = "ce6a052beb97c2b92de67077e3f3924ba7c9661ede0d8dc2f66a116a3c841f21"
+if os.name == "nt":
+    DENO_PATH = PROJECT_ROOT / ".tools/deno.exe"
+    DENO_SHA256 = "e020f3e232bd16e33768dee528e5983349c962952051ced0a5d58ad42f5d9b33"
 DENO_ARGUMENTS = (
     "run", "--ext=js", "--no-code-cache", "--no-prompt", "--no-remote", "--no-lock",
     "--node-modules-dir=none", "--no-config", "--no-npm", "--cached-only", "--deny-read",
@@ -35,6 +38,10 @@ def provisioned_deno() -> Path | None:
 
 
 def allowed_runtime_command(executable, args) -> bool:
+    if os.name=="nt" and isinstance(args,str):
+        return executable in (None,str(DENO_PATH)) and args in (
+            subprocess.list2cmdline([str(DENO_PATH), "--version"]),
+            subprocess.list2cmdline([str(DENO_PATH), *DENO_ARGUMENTS]))
     return executable == str(DENO_PATH) and list(args) in (
         [str(DENO_PATH), "--version"], [str(DENO_PATH), *DENO_ARGUMENTS])
 

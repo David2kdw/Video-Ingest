@@ -1,4 +1,5 @@
 """Independent Gate 0 probes. Passing transport is not passing host perception."""
+
 from __future__ import annotations
 
 import argparse
@@ -25,12 +26,24 @@ from server.contracts.models import ClientProfile
 PROBE_TTL_SECONDS = 1800
 
 
-def pixel_image(digits: str) -> bytes:
+PALETTE = {"red": "#e12424", "blue": "#1263e4", "green": "#16953d", "orange": "#ff8b08", "purple": "#8d25cc"}
+
+
+def pixel_image(digits: str, word="", color="", shape="") -> bytes:
     """Render using Pillow's bundled font; numbers are absent from image metadata."""
     picture = Image.new("RGB", (640, 200), "white")
     draw = ImageDraw.Draw(picture)
     font = ImageFont.load_default(size=82)
-    draw.text((320, 100), digits, font=font, fill="black", anchor="mm")
+    draw.text((230, 62) if word else (320, 100), digits, font=font, fill="black", anchor="mm")
+    if word:
+        draw.text((230, 150), word, font=ImageFont.load_default(size=56), fill="black", anchor="mm")
+        fill = PALETTE[color]
+        if shape == "triangle":
+            draw.polygon([(526, 36), (455, 164), (597, 164)], fill=fill)
+        elif shape == "circle":
+            draw.ellipse((462, 36, 590, 164), fill=fill)
+        else:
+            draw.rectangle((462, 36, 590, 164), fill=fill)
     output = io.BytesIO()
     picture.save(output, format="PNG")
     return output.getvalue()
@@ -61,10 +74,17 @@ class ProbeStore:
         probe_id = "probe_" + secrets.token_hex(16)
         directory = self.root / probe_id
         directory.mkdir(mode=0o700)
-        (directory / "private_ground_truth.json").write_text(json.dumps({
-            "probe_id": probe_id, "kind": kind, "created_at": time.time(),
-            "expires_at": time.time() + PROBE_TTL_SECONDS, "truth": truth,
-        }))
+        (directory / "private_ground_truth.json").write_text(
+            json.dumps(
+                {
+                    "probe_id": probe_id,
+                    "kind": kind,
+                    "created_at": time.time(),
+                    "expires_at": time.time() + PROBE_TTL_SECONDS,
+                    "truth": truth,
+                }
+            )
+        )
         return probe_id, directory
 
     def record(self, probe_id: str) -> tuple[dict, Path]:
@@ -85,34 +105,67 @@ class ProbeStore:
 def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
     store = ProbeStore(root or PROJECT_ROOT / ".runtime" / "probes")
     delivery = HostDeliveryAdapter(ClientProfile(name="gate0_probe", verification="unverified"))
-    app = FastMCP("Video Ingest Gate 0", host="127.0.0.1", port=port,
-                  instructions="Report only directly perceived probe content. Do not guess unsupported media.")
-    annotations = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False,
-                                  openWorldHint=False)
+    app = FastMCP(
+        "Video Ingest Gate 0",
+        host="127.0.0.1",
+        port=port,
+        instructions="Report only directly perceived probe content. Do not guess unsupported media.",
+    )
+    annotations = ToolAnnotations(
+        readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+    )
 
     @app.tool(annotations=annotations)
     def probe_text() -> CallToolResult:
         """Create a random text challenge; repeat its text exactly to prove text delivery."""
         token = secrets.token_urlsafe(18)
         probe_id, _ = store.create("text", {"text": token})
-        return delivery.render_text({"probe_id": probe_id, "random_text": token,
-                                     "host_test_status": "awaiting_operator_verification"})
+        return delivery.render_text(
+            {"probe_id": probe_id, "random_text": token, "host_test_status": "awaiting_operator_verification"}
+        )
 
     @app.tool(annotations=annotations)
     def probe_images() -> CallToolResult:
-        """Read the numbers in three actual images and pair them with source timestamps."""
+        """Blind vision test. Report probe_id, then JSON arrays digits (strings), words, colors, shapes
+        and timestamps_ms for the three images in order. Use lowercase English for colors and shapes.
+        If pixels are unavailable, say so. Never guess."""
         digits = [str(secrets.randbelow(900000) + 100000) for _ in range(3)]
         timestamps = [1250, 7600, 18250]
-        probe_id, directory = store.create("images", {"digits": digits, "timestamps_ms": timestamps})
+        rng = secrets.SystemRandom()
+        words = rng.sample("PEAR BIRD STONE MOON SNOW SILK BOAT HORSE LAMP FOX".split(), 3)
+        colors = rng.sample(list(PALETTE), 3)
+        shapes = [secrets.choice(("triangle", "circle", "square")) for _ in digits]
+        probe_id, directory = store.create(
+            "images",
+            {
+                "digits": digits,
+                "words": words,
+                "colors": colors,
+                "shapes": shapes,
+                "timestamps_ms": timestamps,
+            },
+        )
         frames = []
         for index, (number, timestamp) in enumerate(zip(digits, timestamps)):
             path = directory / f"frame_{index}.png"
-            path.write_bytes(pixel_image(number))
-            frames.append(({"frame_id": f"fr_{index}", "timestamp_ms": timestamp,
-                            "artifact_id": f"art_{index}", "asset_revision": "r1",
-                            "selection_reason": "random_pixel_probe", "width": 640, "height": 200}, path))
-        return delivery.render_images({"probe_id": probe_id,
-                                       "host_test_status": "awaiting_operator_verification"}, frames)
+            path.write_bytes(pixel_image(number, words[index], colors[index], shapes[index]))
+            frames.append(
+                (
+                    {
+                        "frame_id": f"fr_{index}",
+                        "timestamp_ms": timestamp,
+                        "artifact_id": f"art_{index}",
+                        "asset_revision": "r1",
+                        "selection_reason": "random_pixel_probe",
+                        "width": 640,
+                        "height": 200,
+                    },
+                    path,
+                )
+            )
+        return delivery.render_images(
+            {"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"}, frames
+        )
 
     @app.tool(annotations=annotations)
     def probe_file() -> CallToolResult:
@@ -120,12 +173,27 @@ def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
         token = secrets.token_urlsafe(18)
         probe_id, directory = store.create("file", {"file_token": token})
         (directory / "payload.txt").write_text(token)
-        return CallToolResult(content=[
-            TextContent(type="text", text=json.dumps({"probe_id": probe_id,
-                        "instruction": "Read the resource and repeat its token. A button is not a pass."})),
-            ResourceLink(type="resource_link", uri=f"video-ingest-probe://file/{probe_id}",
-                         name="random-file-challenge", mimeType="text/plain", size=len(token)),
-        ], structuredContent={"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"})
+        return CallToolResult(
+            content=[
+                TextContent(
+                    type="text",
+                    text=json.dumps(
+                        {
+                            "probe_id": probe_id,
+                            "instruction": "Read the resource and repeat its token. A button is not a pass.",
+                        }
+                    ),
+                ),
+                ResourceLink(
+                    type="resource_link",
+                    uri=f"video-ingest-probe://file/{probe_id}",
+                    name="random-file-challenge",
+                    mimeType="text/plain",
+                    size=len(token),
+                ),
+            ],
+            structuredContent={"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"},
+        )
 
     @app.resource("video-ingest-probe://file/{probe_id}", mime_type="text/plain")
     def read_probe_file(probe_id: str) -> str:
@@ -146,13 +214,24 @@ def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
             wav.setsampwidth(2)
             wav.setframerate(rate)
             for _ in range(count):
-                wav.writeframes(b"".join(struct.pack("<h", int(14000 * math.sin(2 * math.pi * 550 * i / rate)))
-                                          for i in range(rate // 5)))
+                wav.writeframes(
+                    b"".join(
+                        struct.pack("<h", int(14000 * math.sin(2 * math.pi * 550 * i / rate)))
+                        for i in range(rate // 5)
+                    )
+                )
                 wav.writeframes(b"\0\0" * (rate // 5))
-        return CallToolResult(content=[
-            TextContent(type="text", text=json.dumps({"probe_id": probe_id, "instruction": "Count the beeps."})),
-            AudioContent(type="audio", mimeType="audio/wav", data=base64.b64encode(output.getvalue()).decode()),
-        ], structuredContent={"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"})
+        return CallToolResult(
+            content=[
+                TextContent(
+                    type="text", text=json.dumps({"probe_id": probe_id, "instruction": "Count the beeps."})
+                ),
+                AudioContent(
+                    type="audio", mimeType="audio/wav", data=base64.b64encode(output.getvalue()).decode()
+                ),
+            ],
+            structuredContent={"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"},
+        )
 
     @app.tool(annotations=annotations)
     def probe_video() -> CallToolResult:
@@ -162,26 +241,60 @@ def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
         for index, number in enumerate(digits):
             (directory / f"frame_{index}.png").write_bytes(pixel_image(number))
         try:
-            completed = subprocess.run([
-                "ffmpeg", "-nostdin", "-v", "error", "-framerate", "1", "-i",
-                str(directory / "frame_%d.png"), "-frames:v", "3", "-c:v", "libx264",
-                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(directory / "payload.mp4"),
-            ], capture_output=True, timeout=30, check=False,
-               env={**os.environ, "TMPDIR": str(PROJECT_ROOT / ".tmp")})
+            completed = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-framerate",
+                    "1",
+                    "-i",
+                    str(directory / "frame_%d.png"),
+                    "-frames:v",
+                    "3",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    str(directory / "payload.mp4"),
+                ],
+                capture_output=True,
+                timeout=30,
+                check=False,
+                env={**os.environ, "TMPDIR": str(PROJECT_ROOT / ".tmp")},
+            )
             encoding_failed = completed.returncode != 0
         except (OSError, subprocess.TimeoutExpired):
             encoding_failed = True
         if encoding_failed:
-            return delivery.render_text({"probe_id": probe_id, "status": "not_run",
-                                         "reason": "fixture_encoding_failed"})
-        return CallToolResult(content=[
-            TextContent(type="text", text=json.dumps({"probe_id": probe_id,
-                        "instruction": "Read the changing numbers from the video, in order.",
-                        "transport": "MP4 MCP resource; host native consumption remains unverified"})),
-            ResourceLink(type="resource_link", uri=f"video-ingest-probe://video/{probe_id}",
-                         name="random-video-challenge", mimeType="video/mp4",
-                         size=(directory / "payload.mp4").stat().st_size),
-        ], structuredContent={"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"})
+            return delivery.render_text(
+                {"probe_id": probe_id, "status": "not_run", "reason": "fixture_encoding_failed"}
+            )
+        return CallToolResult(
+            content=[
+                TextContent(
+                    type="text",
+                    text=json.dumps(
+                        {
+                            "probe_id": probe_id,
+                            "instruction": "Read the changing numbers from the video, in order.",
+                            "transport": "MP4 MCP resource; host native consumption remains unverified",
+                        }
+                    ),
+                ),
+                ResourceLink(
+                    type="resource_link",
+                    uri=f"video-ingest-probe://video/{probe_id}",
+                    name="random-video-challenge",
+                    mimeType="video/mp4",
+                    size=(directory / "payload.mp4").stat().st_size,
+                ),
+            ],
+            structuredContent={"probe_id": probe_id, "host_test_status": "awaiting_operator_verification"},
+        )
 
     @app.resource("video-ingest-probe://video/{probe_id}", mime_type="video/mp4")
     def read_probe_video(probe_id: str) -> bytes:
@@ -204,9 +317,14 @@ def create_probe_server(root: Path | None = None, port: int = 8766) -> FastMCP:
         if record["kind"] != "job":
             raise ValueError("Unknown job")
         ready = time.time() >= record["truth"]["ready_at"]
-        return delivery.render_text({"job_id": job_id, "status": "succeeded" if ready else "queued",
-                                     "result": record["truth"]["result"] if ready else None,
-                                     "poll_after_ms": None if ready else 5000})
+        return delivery.render_text(
+            {
+                "job_id": job_id,
+                "status": "succeeded" if ready else "queued",
+                "result": record["truth"]["result"] if ready else None,
+                "poll_after_ms": None if ready else 5000,
+            }
+        )
 
     return app
 
@@ -218,7 +336,19 @@ def main():
     parser.add_argument("--data-dir", type=Path, help="Probe storage directory inside the workspace")
     args = parser.parse_args()
     os.umask(0o077)
-    create_probe_server(root=args.data_dir, port=args.port).run(transport=args.transport)
+    app = create_probe_server(root=args.data_dir, port=args.port)
+    if args.transport == "stdio":
+        app.run(transport="stdio")
+    else:
+        from server.main import BearerAuth
+        import uvicorn
+
+        uvicorn.run(
+            BearerAuth(app.streamable_http_app(), os.getenv("VIDEO_INGEST_TOKEN", "")),
+            host="127.0.0.1",
+            port=args.port,
+            access_log=False,
+        )
 
 
 if __name__ == "__main__":

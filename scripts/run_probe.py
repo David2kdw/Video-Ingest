@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
+os.environ.pop("CONTROL_PLANE_API_KEY", None)
 
 if __name__ == "__main__":
     from server.probe import main

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 
 import httpx
 import pytest
@@ -45,7 +46,7 @@ async def test_main_real_stdio_tool_schema_and_structured_error(tmp_path):
 ])
 def test_main_cli_refuses_public_bind_or_missing_auth(tmp_path, arguments, expected):
     env = {**os.environ, "VIDEO_INGEST_TOKEN": "", "VIDEO_INGEST_DATA_DIR": str(tmp_path)}
-    process = subprocess.run([str(PROJECT_ROOT / ".venv/bin/python"), "-m", "server.main", *arguments],
+    process = subprocess.run([sys.executable, "-m", "server.main", *arguments],
                              capture_output=True, text=True, cwd=PROJECT_ROOT, env=env, timeout=15, check=False)
     assert process.returncode == 2
     assert expected in process.stderr

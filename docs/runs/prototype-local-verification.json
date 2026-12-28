@@ -1,35 +1,35 @@
 {
-  "recorded_at": "2026-09-22T15:31:24.997834+00:00",
+  "recorded_at": "2026-12-28T12:12:16.803243+00:00",
   "status": "passed",
   "transports": {
     "stdio": {
       "status": "passed",
       "text_characters": 24,
-      "text_sha256": "2ff4175e208172b976edc5f08e3d9e58b94c3ab959598a219f34a9dff1244e87",
+      "text_sha256": "c6c84c3cb7e9f471a52820111a33c6f9a6f4807a95339a7a6d09b7eca7721878",
       "images": [
         {
-          "bytes": 7054,
-          "sha256": "9615652847e9083a8199db055d96a70759979e81eb2a14c7f29ebace8709e4b1",
+          "bytes": 9834,
+          "sha256": "64e4f63a26c3097e6e1ac74b35cfe2f24d283b8ed72a638842ac15e574d81561",
           "width": 640,
           "height": 200,
           "timestamp_ms": 1250,
-          "received_file": ".runtime/prototype-verification/e2e11a16b3176980/stdio/received/frame_0.png"
+          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\stdio\\received\\frame_0.png"
         },
         {
-          "bytes": 5081,
-          "sha256": "6210e874a8b587ef71b94f758cdc14f30a92efe25888b074385217b2237e68cb",
+          "bytes": 8719,
+          "sha256": "cae0d95fbc2638ea2231d59a72fe9e69fe951db329b0e2383d0757d0c8ed9030",
           "width": 640,
           "height": 200,
           "timestamp_ms": 7600,
-          "received_file": ".runtime/prototype-verification/e2e11a16b3176980/stdio/received/frame_1.png"
+          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\stdio\\received\\frame_1.png"
         },
         {
-          "bytes": 6416,
-          "sha256": "f71a62526df782dbb59874cba1e255a1c61dfb07558cc78200cac853bb3588d8",
+          "bytes": 10468,
+          "sha256": "38dde6b848aef31ba1050208c85bc7e9ab13479cb0e1f6de2e02050c9806b57d",
           "width": 640,
           "height": 200,
           "timestamp_ms": 18250,
-          "received_file": ".runtime/prototype-verification/e2e11a16b3176980/stdio/received/frame_2.png"
+          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\stdio\\received\\frame_2.png"
         }
       ],
       "image_answers_absent_from_text": true,
@@ -38,31 +38,31 @@
     "http_loopback": {
       "status": "passed",
       "text_characters": 24,
-      "text_sha256": "3a46eceb3fb5924492115293cb2e2e1a60766cd7319019e656d0e3bd4233be2b",
+      "text_sha256": "b70294720a0cc62b8e64618f22b6c6313f14fb5f5dfadfe03b94b8fcfca94c30",
       "images": [
         {
-          "bytes": 7556,
-          "sha256": "77cd28bce525e0ca68918ffc24b6195c814deed3b3a933d0749012835ad781db",
+          "bytes": 10062,
+          "sha256": "df394a21956fdca963b3c71c5c72a6e7866c8e4d6730685251884ab6f5031289",
           "width": 640,
           "height": 200,
           "timestamp_ms": 1250,
-          "received_file": ".runtime/prototype-verification/e2e11a16b3176980/http/received/frame_0.png"
+          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\http\\received\\frame_0.png"
         },
         {
-          "bytes": 7805,
-          "sha256": "a21e92a660032c5cc78d9b9178534c885054445dae2b06be996b27b67825cef6",
+          "bytes": 11571,
+          "sha256": "02c7027c077c36d099b6b35b9158e73c51d5470626d98dd651ab1774afaa7172",
           "width": 640,
           "height": 200,
           "timestamp_ms": 7600,
-          "received_file": ".runtime/prototype-verification/e2e11a16b3176980/http/received/frame_1.png"
+          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\http\\received\\frame_1.png"
         },
         {
-          "bytes": 7416,
-          "sha256": "8811bcd4485ac0cfbea7f90feb78a74d063f3c444b7651542b92f63a82f3573c",
+          "bytes": 9251,
+          "sha256": "df4aa2b19d927aad10f718f033487f4bc74f32d3ff9157e1695fe53c017c11b8",
           "width": 640,
           "height": 200,
           "timestamp_ms": 18250,
-          "received_file": ".runtime/prototype-verification/e2e11a16b3176980/http/received/frame_2.png"
+          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\http\\received\\frame_2.png"
         }
       ],
       "image_answers_absent_from_text": true,

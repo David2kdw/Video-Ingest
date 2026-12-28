@@ -68,7 +68,7 @@ def test_probe_store_rejects_path_traversal(tmp_path):
 async def test_real_stdio_mcp_roundtrip():
     # Client and server transport test only; no target-host/model consumption is implied.
     parameters = StdioServerParameters(
-        command=str(PROJECT_ROOT / ".venv/bin/python"), args=["-m", "server.probe"],
+        command=sys.executable, args=["-m", "server.probe"],
         cwd=str(PROJECT_ROOT), env={**os.environ, "PYTHONPYCACHEPREFIX": str(PROJECT_ROOT / ".cache/pycache")},
     )
     async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
@@ -88,7 +88,7 @@ async def test_probe_launcher_from_unrelated_directory(tmp_path):
     parameters = StdioServerParameters(
         command=sys.executable,
         args=[str(PROJECT_ROOT / "scripts/run_probe.py"), "--data-dir", str(tmp_path / "probes")],
-        cwd="/tmp",
+        cwd=str(tmp_path),
     )
     async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
         await session.initialize()

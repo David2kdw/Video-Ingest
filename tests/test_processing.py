@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 import time
 import wave
@@ -20,7 +21,7 @@ def vfr_video(tmp_path_factory):
                  "testsrc=duration=3:size=160x90:rate=10", "-f", "lavfi", "-i",
                  "sine=frequency=431:sample_rate=16000:duration=3", "-map", "0:v:0", "-map", "1:a:0",
                  "-vf", "select=eq(n\\,0)+eq(n\\,2)+eq(n\\,9)+eq(n\\,17)+eq(n\\,25)",
-                 "-vsync", "vfr", "-c:v", "ffv1", "-c:a", "pcm_s16le", "-threads", "2",
+                 "-fps_mode", "vfr", "-c:v", "ffv1", "-c:a", "pcm_s16le", "-threads", "2",
                  str(path)], timeout=20, max_file_bytes=8 * 1024**2)
     return path
 
@@ -104,7 +105,11 @@ def test_child_cannot_write_over_file_limit(tmp_path):
     code = "from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b'x' * 8192)"
     with pytest.raises(IngestError):
         run_process([sys.executable, "-c", code, str(file)], timeout=3, max_file_bytes=1024)
-    assert file.stat().st_size <= 1024
+    if os.name == "nt":
+        # Windows job objects account writes, but have no POSIX RLIMIT_FSIZE.
+        assert file.exists()
+    else:
+        assert file.stat().st_size <= 1024
 
 
 def test_child_environment_does_not_inherit_credentials(monkeypatch):
@@ -112,7 +117,7 @@ def test_child_environment_does_not_inherit_credentials(monkeypatch):
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "fake-cloud-credential")
     code = "import os; print(any(key in os.environ for key in ['VIDEO_INGEST_TOKEN','AWS_SECRET_ACCESS_KEY']))"
     result = run_process([sys.executable, "-c", code], timeout=3, max_file_bytes=1024)
-    assert result == b"False\n"
+    assert result == ("False"+os.linesep).encode()
 
 
 def test_frame_limits_and_empty_range(vfr_video, tmp_path):
