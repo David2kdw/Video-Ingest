@@ -1,0 +1,61 @@
+{
+  "host": "ChatGPT web 6.3 Astra (Light)",
+  "transport": "secure-mcp-tunnel",
+  "comparison": "scripts/record_host_probe.py, operator-captured answers normalized to typed JSON, color and shape words translated to English. Private answers excluded.",
+  "results": [
+    {
+      "kind": "text",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:35:40.221382+00:00",
+      "evidence_sha256": "30925f3df5126d0a33578eb43d60856033bf400aff131f2e182003b8ea033a43"
+    },
+    {
+      "kind": "images",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:35:46.367462+00:00",
+      "evidence_sha256": "d4fc885b58b02fb9d8bfcbec240b32f781d524123fd48a03ad4351b59bf82543"
+    },
+    {
+      "kind": "video",
+      "status": "unsupported",
+      "created_utc": "2026-12-28T12:35:56.482861+00:00",
+      "evidence_sha256": "23bfdbd33fed3d3eb5465d0e8fc9d11ac7e867a9616756634a092ac4d8f11db2"
+    },
+    {
+      "kind": "audio",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:35:52.930891+00:00",
+      "evidence_sha256": "6c29d67b039110c1a2998afa3ff8018617f53c6531f600df2d3e4e57876e8db1"
+    },
+    {
+      "kind": "audio",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:37:12.293838+00:00",
+      "evidence_sha256": "116b21588a53238e39e8ab3e3bbf1053f3b83c9413412334be4cb72de1d6ea59"
+    },
+    {
+      "kind": "audio",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:37:15.523782+00:00",
+      "evidence_sha256": "96c86451a9f5e2f21b6ad47c4d97b6e95077f1f540942e987f38693534304c3b"
+    },
+    {
+      "kind": "audio",
+      "status": "failed",
+      "created_utc": "2026-12-28T12:40:24.881056+00:00",
+      "evidence_sha256": "71d399b8c4f597240b0a1f330d639535591fe7eb6b09455fbcc048b857da9db5"
+    },
+    {
+      "kind": "audio",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:40:28.272567+00:00",
+      "evidence_sha256": "368705f0527dcd3b9b6be14f82f486b842df76df558ae1a49d2502614f9cfecd"
+    },
+    {
+      "kind": "audio",
+      "status": "passed",
+      "created_utc": "2026-12-28T12:40:31.537308+00:00",
+      "evidence_sha256": "7ab68c0ccf0a6b455dd8b9732490c89367cb7b8d32f7cc3b7fc2ccf66798ec20"
+    }
+  ]
+}

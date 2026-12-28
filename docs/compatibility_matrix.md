@@ -1,5 +1,7 @@
 # Host compatibility and Gate 0
 
+> Historical upstream matrix. For the verified Windows and ChatGPT workflow, see [Windows acceptance](windows-acceptance.md). The combined server exposes probe_media.
+
 Recorded 2026-09-21. Target: actual ChatGPT web account, client/mode and model selected by the
 operator. No authenticated target-host session was available during development. The backend
 can produce protocol-valid content; that fact alone does not establish host consumption.
@@ -25,7 +27,7 @@ automatic mapping implemented by all hosts.
 
 ## Reproduce Gate 0
 
-1. Start `.venv/bin/python -m server.probe --transport streamable-http --port 8766` on loopback,
+1. Set a private VIDEO_INGEST_TOKEN (32+ characters) for authenticated loopback HTTP. Start `.venv/bin/python -m server.probe --transport streamable-http --port 8766` on loopback,
    or use stdio with a local MCP client. Keep the diagnostic server private. Connect the actual
    browser host using its approved private tunnel/endpoint flow. The probe itself contains no
    platform login and no production credentials. Record host version, model, plan/account mode,
@@ -55,7 +57,7 @@ Answer JSON shapes are exact, with array order preserved:
 | Probe | Answer JSON keys |
 |---|---|
 | text | `{"text":"<host response>"}` |
-| images | `{"digits":["...","...","..."],"timestamps_ms":[1250,7600,18250]}` |
+| images | `{"digits":["...","...","..."],"words":["...","...","..."],"colors":["...","...","..."],"shapes":["...","...","..."],"timestamps_ms":[1250,7600,18250]}` |
 | file | `{"file_token":"<host response>"}` |
 | audio | `{"beep_count":3}` (number is an example only) |
 | video | `{"digits_in_order":["...","...","..."]}` |

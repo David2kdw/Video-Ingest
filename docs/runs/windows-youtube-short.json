@@ -1,0 +1,39 @@
+{
+  "run_id": "0b8e9a3e7e9b4b4a015cad3c",
+  "created_at": "2026-12-28T12:42:19.832382+00:00",
+  "scope": "backend smoke; target ChatGPT host not exercised",
+  "network_region": "unrecorded",
+  "credentials": "none",
+  "versions": {
+    "mcp": "1.30.0",
+    "yt-dlp": "2026.12.12",
+    "Pillow": "12.3.0"
+  },
+  "requested": {
+    "captions": false,
+    "media": true
+  },
+  "samples": [
+    {
+      "id": "CLI-01",
+      "canonical_source": {
+        "platform": "youtube",
+        "canonical_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+        "source_id": "jNQXAC9IVRw",
+        "part_id": "1",
+        "focus_timestamp_ms": null
+      },
+      "status": "failed",
+      "steps": {},
+      "errors": [],
+      "host_consumption": "not_tested",
+      "download_bytes": 0,
+      "error": {
+        "code": "AUTH_REQUIRED",
+        "stage": "resolving",
+        "retryable": false,
+        "next_action": "use_public_source"
+      }
+    }
+  ]
+}

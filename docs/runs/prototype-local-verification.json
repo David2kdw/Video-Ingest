@@ -1,35 +1,35 @@
 {
-  "recorded_at": "2026-12-28T12:12:16.803243+00:00",
+  "recorded_at": "2026-12-28T12:31:58.476434+00:00",
   "status": "passed",
   "transports": {
     "stdio": {
       "status": "passed",
       "text_characters": 24,
-      "text_sha256": "c6c84c3cb7e9f471a52820111a33c6f9a6f4807a95339a7a6d09b7eca7721878",
+      "text_sha256": "29c2ee28777b5e40eb35436e08a56a297ae4e597fa53f8b798666b42767c52de",
       "images": [
         {
-          "bytes": 9834,
-          "sha256": "64e4f63a26c3097e6e1ac74b35cfe2f24d283b8ed72a638842ac15e574d81561",
+          "bytes": 11348,
+          "sha256": "4fbe404510a4bb012fd2c565c95eae58673f5be4be2f803e3e081530b03a6d3c",
           "width": 640,
           "height": 200,
           "timestamp_ms": 1250,
-          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\stdio\\received\\frame_0.png"
+          "received_file": ".runtime\\prototype-verification\\0ee8427a3a85e8aa\\stdio\\received\\frame_0.png"
         },
         {
-          "bytes": 8719,
-          "sha256": "cae0d95fbc2638ea2231d59a72fe9e69fe951db329b0e2383d0757d0c8ed9030",
+          "bytes": 8593,
+          "sha256": "f212602f87b5eddd14b75a52cd122fa3ebcf8f4cd7ba841b39038b0dfeb7c3f0",
           "width": 640,
           "height": 200,
           "timestamp_ms": 7600,
-          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\stdio\\received\\frame_1.png"
+          "received_file": ".runtime\\prototype-verification\\0ee8427a3a85e8aa\\stdio\\received\\frame_1.png"
         },
         {
-          "bytes": 10468,
-          "sha256": "38dde6b848aef31ba1050208c85bc7e9ab13479cb0e1f6de2e02050c9806b57d",
+          "bytes": 8451,
+          "sha256": "a8ec4eff914d4cb64f283020fec5dc149c54dde61ca36072afb8c952b8050c31",
           "width": 640,
           "height": 200,
           "timestamp_ms": 18250,
-          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\stdio\\received\\frame_2.png"
+          "received_file": ".runtime\\prototype-verification\\0ee8427a3a85e8aa\\stdio\\received\\frame_2.png"
         }
       ],
       "image_answers_absent_from_text": true,
@@ -38,31 +38,31 @@
     "http_loopback": {
       "status": "passed",
       "text_characters": 24,
-      "text_sha256": "b70294720a0cc62b8e64618f22b6c6313f14fb5f5dfadfe03b94b8fcfca94c30",
+      "text_sha256": "2d1686a70ba28704aed19fe2b30d4f9e30dc31f85b2f16634669c9a5ebe7d869",
       "images": [
         {
-          "bytes": 10062,
-          "sha256": "df394a21956fdca963b3c71c5c72a6e7866c8e4d6730685251884ab6f5031289",
+          "bytes": 10808,
+          "sha256": "e7e0590bf653bc1b24b107ae7e89c016e82867c67a37f4b71560f8b06f55bffa",
           "width": 640,
           "height": 200,
           "timestamp_ms": 1250,
-          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\http\\received\\frame_0.png"
+          "received_file": ".runtime\\prototype-verification\\0ee8427a3a85e8aa\\http\\received\\frame_0.png"
         },
         {
-          "bytes": 11571,
-          "sha256": "02c7027c077c36d099b6b35b9158e73c51d5470626d98dd651ab1774afaa7172",
+          "bytes": 9551,
+          "sha256": "fbb29aed441164f2c1c87eb53b9f1f8acf55140ac86b6591d35605b0d40d3170",
           "width": 640,
           "height": 200,
           "timestamp_ms": 7600,
-          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\http\\received\\frame_1.png"
+          "received_file": ".runtime\\prototype-verification\\0ee8427a3a85e8aa\\http\\received\\frame_1.png"
         },
         {
-          "bytes": 9251,
-          "sha256": "df4aa2b19d927aad10f718f033487f4bc74f32d3ff9157e1695fe53c017c11b8",
+          "bytes": 9626,
+          "sha256": "1f0df0805a04d20af8120c29ba342f421ea77c52fbd87ac35135717a1d6f98b8",
           "width": 640,
           "height": 200,
           "timestamp_ms": 18250,
-          "received_file": ".runtime\\prototype-verification\\2b392ea85773cbbb\\http\\received\\frame_2.png"
+          "received_file": ".runtime\\prototype-verification\\0ee8427a3a85e8aa\\http\\received\\frame_2.png"
         }
       ],
       "image_answers_absent_from_text": true,

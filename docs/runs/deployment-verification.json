@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-28T12:24:28.349976+00:00",
+  "recorded_at": "2026-12-28T12:32:01.266824+00:00",
   "status": "passed",
   "checks": [
     "stdio MCP from another working directory",

@@ -1,0 +1,77 @@
+{
+  "resolve": {
+    "seconds": 0.005,
+    "bytes": 3816
+  },
+  "transcript": {
+    "status": "succeeded",
+    "errors": [],
+    "reused": false,
+    "seconds": 0.51
+  },
+  "video": {
+    "status": "succeeded",
+    "errors": [],
+    "reused": false,
+    "seconds": 0.518
+  },
+  "find": {
+    "seconds": 0.004,
+    "bytes": 2246
+  },
+  "hit": {
+    "seconds": 0.336,
+    "bytes": 203280
+  },
+  "precise": {
+    "seconds": 0.293,
+    "bytes": 607964,
+    "cache_hit": false
+  },
+  "repeat": {
+    "seconds": 0.008,
+    "bytes": 607962,
+    "cache_hit": true
+  },
+  "crop": {
+    "seconds": 0.289,
+    "bytes": 200547
+  },
+  "normal": {
+    "status": "succeeded",
+    "errors": [],
+    "reused": false,
+    "seconds": 0.515
+  },
+  "normal_view": {
+    "seconds": 0.017,
+    "bytes": 377875
+  },
+  "overview": {
+    "status": "succeeded",
+    "errors": [],
+    "reused": false,
+    "seconds": 1.526
+  },
+  "overview_cached": {
+    "status": "succeeded",
+    "errors": [],
+    "reused": true,
+    "seconds": 0.023
+  },
+  "overview0": {
+    "seconds": 0.051,
+    "bytes": 366300
+  },
+  "overview1": {
+    "seconds": 0.058,
+    "bytes": 281942
+  },
+  "cancel": {
+    "before": "running",
+    "stage": "sampling",
+    "after": "cancelled",
+    "seconds": 0.215
+  },
+  "host": "local MCP stdio, no ChatGPT verification"
+}
