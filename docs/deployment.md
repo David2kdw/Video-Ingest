@@ -1,13 +1,13 @@
-# Deploy Video Ingest
+# Deploy Video-Ingest on Linux
 
-This guide deploys the private MCP backend and connects its eight tools to a client. The
-local stdio and authenticated HTTP startup procedures are checked by
-[`scripts/check_deployment.py`](../scripts/check_deployment.py). Browser ChatGPT still needs a
-reachable, authenticated remote connection and its separate host acceptance tests.
+This guide covers the standalone backend and its 11 tools. Use an existing Linux machine
+for development and testing. For native Windows installation, see the
+[quick start](../README.md#quick-start-on-windows-x64).
 
-For the current personal prototype, start with [个人自用原型：两步验收](personal_prototype.md).
-Reuse the current Linux checkout; no new server or domain is required for local development and
-testing. Confirm the actual account's connection options before choosing any additional deployment.
+[The deployment checker](../scripts/check_deployment.py) exercises local stdio and
+authenticated HTTP. To distinguish local transport from actual model perception,
+follow the [two-step verification guide](personal_prototype.md). Check the target
+account's connection options before provisioning any additional infrastructure.
 
 ## 1. Install prerequisites and clone
 
@@ -21,13 +21,13 @@ python3 --version
 uv --version
 ffmpeg -version
 ffprobe -version
-git clone https://github.com/Lewis-cpu-dev/Video-Ingest.git
+git clone https://github.com/David2kdw/Video-Ingest.git
 cd Video-Ingest
 ```
 
 All following shell commands run from this checkout. Python packages, runtime files, models,
-caches and temporary files stay inside it. The current implementation uses Linux process locks
-and resource limits; native Windows support is not implemented.
+caches and temporary files stay inside it. On Linux the worker uses POSIX process locks
+and resource limits. See the [Windows report](windows-acceptance.md) for platform differences.
 
 ## 2. Install the locked Python environment
 
@@ -79,10 +79,10 @@ be read in their original language without ASR. No model download happens during
 Expected deployment output:
 
 ```text
-PASS: stdio and authenticated HTTP deployments expose all eight tools.
+PASS: stdio and authenticated HTTP deployments expose all eleven tools.
 ```
 
-The checker launches temporary real servers, initializes both MCP transports, checks the eight
+The checker launches temporary real servers, initializes both MCP transports, checks the eleven
 tools and structured errors, verifies that missing HTTP credentials are rejected, and stops the
 servers afterward. It also tests launching from a different working directory. Results are saved
 in `docs/runs/deployment-verification.json`. It performs no platform downloads and does not
@@ -169,7 +169,7 @@ authentication; public multi-user OAuth is a separate deployment requirement.
 
 ## 8. Connect the ChatGPT browser host and run Gate 0
 
-For the Tunnel route, follow the [README setup](../README.md#connect-chatgpt-through-secure-mcp-tunnel).
+For the tunnel route, see the [ChatGPT setup guide](chatgpt.md).
 `scripts/configure_tunnel.py` prepares separate probe/backend profiles with an environment-based
 credential reference and prints the matching launch commands. It does not create a tunnel or start one.
 
@@ -189,22 +189,23 @@ and confirm account access. The following steps describe the HTTPS gateway route
    or public hosting endpoint.
 4. For the independent host probe, start
    `.venv/bin/python -m server.probe --transport streamable-http --port 8766` and expose it through
-   the same **authenticated private** gateway. The probe has no bearer auth of its own.
+   the same **authenticated private** gateway. Set a private `VIDEO_INGEST_TOKEN` of at least 32
+   characters for the HTTP probe and forward the matching bearer token.
 5. Follow [the Gate 0 checklist](compatibility_matrix.md): random text, pixel-only image digits,
    frame/time binding, job lookup, and permissions. Record real host answers; backend responses
    alone do not prove the model consumed the content. File/audio/video are tested separately.
 6. Enable the production connection for video requests only after the required host checks pass.
 
-An actual account connection, remote gateway and browser perception have not been validated in
-this development environment. Local stdio and bearer-authenticated HTTP have been exercised by
-the checker. See [the acceptance report](acceptance_report.md) for the remaining product gates.
+The [upstream Linux report](acceptance_report.md) covers local transport only.
+The [Windows report](windows-acceptance.md) records separate browser checks through a tunnel.
+The private HTTPS gateway route remains unverified.
 
 ## 9. Try a video and verify the evidence
 
 In a connected local client, ask:
 
-> Read https://www.youtube.com/watch?v=YE7VzlLtp-4 using Video Ingest. Prepare its English
-> transcript and a visual index, then show timestamped evidence and disclose missing coverage.
+> Use Video-Ingest to read the public video at the link I supplied. Prepare its transcript
+> and visual index, then show timestamped evidence and point out any gaps in coverage.
 
 The expected tool sequence is `resolve_video` → `prepare_video` → `get_job` →
 `read_transcript` / `inspect_segment`. The worker returns a job ID; poll at the suggested interval
@@ -257,11 +258,12 @@ then deliberately enable real media with a download budget:
 
 ```bash
 .venv/bin/python scripts/integration_smoke_tests.py --network \
-  --url 'https://www.bilibili.com/video/BV1eZdzBGEvE' --captions --media \
+  --url '<authorized-public-video-url>' --captions --media \
   --max-download-mib 32 --region 'record actual network region' \
-  --output docs/runs/bilibili-smoke.json
+  --output .tmp/platform-smoke.json
 ```
 
+Keep the raw output private and remove identifying details before publishing results.
 The smoke harness never claims host perception. It records canonical identity, versions, outcome,
 caption provenance/count/hash, file hash/size, measured transfers and error codes. It excludes
 caption text, signed CDN URLs, credentials, raw upstream errors and backend artifact paths from

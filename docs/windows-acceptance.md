@@ -1,62 +1,122 @@
-# Windows 与 ChatGPT 实测记录
+# Windows and ChatGPT test results
 
-2026-12-28，Windows x64，Python 3.12.13，NVIDIA GeForce RTX 5060 Ti，驱动 621.47，显存 8151 MiB。测试发生在单个私人账户、单机和当前网络下。MCP 1.30.0、yt-dlp 2026.12.12、FFmpeg 9.1、Deno 2.9.7、PyAV 18.1.1、faster-whisper 1.2.1、CTranslate2 4.8.2。实测数据与人工观察分列如下。
+**Test date:** 2026-12-28. These observations cover one private account, one Windows x64
+workstation, and one network. Platform access and model behavior may differ elsewhere.
 
-## 主机兼容性
-
-| 项目 | 观测结果 |
+| Component | Tested configuration |
 |---|---|
-| 本地协议 | stdio 和回环 Bearer HTTP 实际完成初始化、工具发现、结构化错误、文本和三张无元数据 PNG 传输。图像内容下标 1、2、3，对应 1250、7600、18250 毫秒。两种传输都做了图片字节对比。另测 WAV 与 MP4 资源读取 |
-| Secure MCP Tunnel | 官方 Windows 客户端 0.0.23，归档与可执行文件经 SHA-256 校验。doctor 的 stdio 可达性项跳过。启动后观察到 control-plane polling / ok、MCP initialized / ok、协议 2025-11-25。实际聊天调用成功 |
-| ChatGPT 网页，6.3 Astra 轻度 | 私人插件已连接。首轮随机字符串完全一致，三图的六位数字、英文词、颜色、形状和对应毫秒时间全对。提交前没有向模型提供答案 |
-| 原生音频 | 固定长度 WAV 提示音实际为 4、4、4、5、2、2 声，回答为 4、4、4、4、2、2，逐次匹配 5/6。第四次少报一声，模型自述成功不能替代核对 |
-| 实片原声 | 六秒 WAV 片段的中文复述与已有 ASR 相符。无法从外部断言客户端内部用何种方式处理音频 |
-| 原生视频 | ChatGPT 收到 MP4 ResourceLink 后明确报告只有链接、没有看到视频。不能宣称原生连续视频理解。普通文件资源在目标端未单独验收 |
-| 只发链接 | 未点名、未预选插件。发送带时间参数的链接后，模型返回了对应画面细节并读取概览 |
-| 技能与隐私 | 私人插件 v1.1.0 的技能文件已读回，与仓库内容一致。App 绑定与展示信息保持不变，范围 USER / PRIVATE。本次测试未启用本地文件授权或真实平台 Cookie。未更改全局权限 |
+| Runtime | Python 3.12.13, MCP 1.30.0 |
+| GPU | NVIDIA GeForce RTX 5060 Ti, 8,151 MiB, driver 621.47 |
+| Media tools | yt-dlp 2026.12.12, FFmpeg 9.1, Deno 2.9.7, PyAV 18.1.1 |
+| Speech recognition | faster-whisper 1.2.1, CTranslate2 4.8.2 |
 
-[本地探针](runs/prototype-local-verification.json) 和 [部署检查](runs/deployment-verification.json) 中的未验证主机声明仅描述脚本自身能力。[真实主机核对](runs/windows-host.json) 单独记录实际浏览器结果。人工将回答转为结构化值，中文颜色、图形名转成对应英文，使用原有 record_host_probe.py 严格比较。未提交真值、聊天记录、账户地址或随机挑战答案。不是自动从客户端提取的成功标志。
+## What reached the model
 
-## B 站主样本
-
-测试使用一条公开的中文长视频。平台提示字幕需登录，公开视频和音频可用。全程未提供平台登录凭据。以下分别记录首次处理和后续缓存验收。
-
-| 步骤 | 结果 |
+| Check | Observation |
 |---|---|
-| 元数据 | 补齐作者等字段后的新目录实测 2.81 秒。缓存后 MCP resolve_video 0.005 秒 |
-| 下载 | 首次因非标准端口失败，约 18.43 秒。选用平台提供的标准 HTTPS 备用 CDN 后成功，约 21.07 秒 |
-| 中文转录 | large-v3-turbo，CUDA float16，启用 VAD。成功任务记录为 84.687 秒，外部含轮询 85.344 秒。1,020 个带起止时间的原语言分段。没有人工标注字错率。此前 PyAV 19 接口不兼容导致一次失败，固定到 18.1.1 后解决。报告中 reserved 包括该次尝试，completed 仅含成功的全片 |
-| 显存 | 约每秒一次 nvidia-smi 全卡采样，任务前 2,296 MiB，采到的最高值 4,595 MiB，空闲后 2,072 MiB。包含桌面和其他软件，不是独占显存或精确瞬时峰值。测试将释放阈值调至 6 秒，8 秒后进程为空。管理器默认 180 秒 |
-| 回看 | 精确命中请求时间并返回前后相邻帧。首次 0.293 秒，重复 0.008 秒且 cache_hit 为真。另验证了局部裁剪与两倍放大 |
-| 搜索 | 按关键词定位转录分段并回看对应帧。观察到硬字幕与口播不同步 |
-| 实际画面 | 本地解码 MCP ImageContent，与未提供答案的 ChatGPT 独立读图结果核对，画面文字与人物细节吻合 |
-| 概览 | 24 个真实 PTS 采样点，两页各 12 格。准备含轮询约 1.526 秒，复用 0.023 秒。ChatGPT 正确读出第一页首末格画面及字幕 |
-| 取消 | 在 70–190 秒 normal 窗口已进入 running / sampling 后取消，约 0.215 秒观察到 cancelled。保留已提交媒体。另对 GPU 低显存和 CPU 的短音频任务做取消，进程均已退出 |
-| 磁盘 | 媒体和衍生产物约 80 MB。按逻辑大小求和，.venv 约 2.42 GB、.tools 约 0.92 GB、turbo 权重约 1.62 GB，不含 uv 共享缓存、测试夹具、SQLite 和探针 |
+| Local MCP transport | stdio and bearer-authenticated loopback HTTP passed initialization, tool discovery, structured errors, text delivery, and byte comparison for three metadata-free PNGs. Content indices 1, 2, and 3 mapped to 1,250, 7,600, and 18,250 ms. Separate checks covered WAV and MP4 resource reads. |
+| Secure MCP Tunnel | Verified the Windows 0.0.23 archive and executable with SHA-256. The diagnostic skipped stdio reachability. The running client reported control-plane polling and MCP initialization as `ok`, using protocol 2025-11-25. Live chat tool calls succeeded. |
+| ChatGPT web, 6.3 Astra, Light | The connected private plugin delivered a random string and three images. The model reproduced the text and matched the digits, word, color, shape, and timestamp for every image. The answers were withheld until after the response. |
+| Native audio | **5 of 6** fixed-duration WAV challenges matched. The actual counts were 4, 4, 4, 5, 2, 2. The model reported 4, 4, 4, 4, 2, 2. It undercounted the fourth challenge by one. |
+| Source audio | The model's Chinese response to a six-second WAV clip agreed with the existing transcript. The test could not establish how the client processed the audio internally. |
+| Native video | The model reported that it received only an MP4 `ResourceLink` and could not see the video. Direct playback remains unverified. The target client did not undergo a separate generic file test. |
+| Link-only request | In a new chat, a timestamped link prompted the model to inspect the corresponding frame and overview without an explicit plugin selection or mention. |
+| Skill and privacy | The private v1.1.0 skill matched the repository copy at the time of verification. The app binding and presentation stayed unchanged. Scope remained `USER` and visibility `PRIVATE`. Local imports and platform cookies stayed disabled. Global permissions were unchanged. |
 
-[脱敏后的本地 MCP 结果](runs/windows-video.json) 由 scripts/verify_sample.py 产生。该轮启动前已缓存视频和转录，修改配置路径后首次 prepare 的任务键不同，复用了已有产物。报告中 0.51 秒的 transcript 步骤没有再次跑推理。实测帧和拼图留在本机 .tmp/evidence，不随仓库分发。
+The [local probe](runs/prototype-local-verification.json) and
+[deployment check](runs/deployment-verification.json) cover protocol behavior.
+The [host comparisons](runs/windows-host.json) cover actual browser responses.
+An operator converted the observed answers to typed JSON, translated color and shape
+names to English, and used `record_host_probe.py` for strict comparison. The published
+record omits the private answer keys, chat history, account addresses, and challenge
+answers. The client did not generate the comparison results automatically.
 
-## 其他场景和仍有限制
+## Bilibili test with a long video
 
-- [YouTube 长样本](runs/windows-youtube.json) 和 [19 秒短样本](runs/windows-youtube-short.json) 在本网络都要求登录。第一次错误被归入不可用，修正上游多条错误的优先级后复测为 AUTH_REQUIRED。没有使用 Cookie 或绕过访问控制，本机不能宣称 YouTube 实片成功。
-- 本机 TUN 先给出 198.18 段合成地址，原保护会拒绝。添加仅针对该情形的 HTTPS DNS 重查与公网校验。首次 B 站元数据尝试还出现 HTTP 412，使用对应平台域名的 DNS 解析后成功。未更改系统网络设置。
-- 测试了安装、重复安装、桌面启动、停止、再次启动、DPAPI 隔离读写和实际 Tunnel 调用。未修改 TinyGrailMCP 的文件、配置、运行状态。观察期间没有发现其 tunnel-client 正在运行，不能宣称验证了双隧道并发。未替它启动服务。
-- CUDA int8_float16 与 CPU int8 均对本地英文语音正确转录。分别观察到约 26.67 秒、7.38 秒，含冷启动，不能据此比较稳态性能。CUDA 失败后 CPU 路径曾在 PyAV 故障时触发并同样失败，未单独制造 GPU 故障来验证自动回退成功。
-- Windows 原生全量测试 **194 passed，0 skipped，86.39 秒**。包括保留的上游测试和 9 个新增场景。覆盖可变帧率、短片、无音轨、静音、真实中英语音、模型复用、切镜、裁剪、搜索游标、私网拒绝、真实探针等。Ruff、uv lock --check、uv pip check 通过。没有在新 Linux 环境重跑。Windows 用 Job Object 统计写入并拒绝超额，原 Linux 单文件硬限测试在 POSIX 保留。Windows 对应断言验证拒绝而非硬截断。
-- BV 纯号和正式链接已实测。b23.tv、分享和分 P 的规范化有自动测试，未做真实多 P 和短链的完整下载验收。日文含搜索夹具，日语语音和混合语种识别精度未实测。浏览器的工具选择可能随模型、账户和权限改变。未完成上游 20 链接冻结矩阵，也未验证公开多租户部署。
+The test used a public Chinese-language video. The platform required sign-in for
+captions but made the video and audio available without credentials. The following
+measurements distinguish first-time processing from later cache hits.
 
-## 全片阅读更新 · 私人插件 v1.2.0
+| Stage | Observed result |
+|---|---|
+| Metadata | A fresh lookup with author metadata took 2.81 s. A cached MCP `resolve_video` call took 0.005 s. |
+| Download | The first attempt failed after about 18.43 s because the destination used a nonstandard port. A platform-provided HTTPS alternative succeeded in about 21.07 s. |
+| Chinese transcription | `large-v3-turbo` on CUDA with `float16` and voice activity detection produced 1,020 timed segments in the source language. The successful job took 84.687 s, or 85.344 s including polling. An earlier attempt failed with PyAV 19. Pinning 18.1.1 resolved the API incompatibility. No manually annotated character error rate was measured. |
+| GPU memory | Approximately one `nvidia-smi` sample per second. Total device usage was 2,296 MiB before the job, peaked at 4,595 MiB in the samples, and fell to 2,072 MiB after idle release. These readings include other processes and can miss short peaks. With a six-second test timeout, the worker was gone after eight seconds. The manager defaults to 180 seconds. |
+| Frame inspection | The requested timestamp and both adjacent frames were returned. The first call took 0.293 s and the cached repeat took 0.008 s with `cache_hit=true`. Cropping and 2× zoom also worked. |
+| Search | A transcript query located a spoken phrase. Reviewing the corresponding frame revealed a timing difference between speech and burned-in subtitles. |
+| Visual verification | The operator decoded the MCP `ImageContent` locally. The model independently identified matching text and character details without seeing an answer key. |
+| Overview | Two pages of 12 samples each, with decoded presentation timestamps. Preparation took about 1.526 s including polling and reuse took 0.023 s. The model identified both the first and last tiles of the first sheet and read their subtitles. |
+| Cancellation | A `normal` job covering 70–190 s reached `running` and `sampling` before cancellation. The client observed `cancelled` after about 0.215 s. Committed media remained available. Separate cancellation checks stopped short audio jobs on low-memory CUDA and CPU. |
+| Disk use | About 80 MB of media and derived artifacts. Logical directory sizes were approximately 2.42 GB for `.venv`, 0.92 GB for `.tools`, and 1.62 GB for the turbo model. These figures exclude the shared uv cache, test fixtures, SQLite, and probes. |
 
-本次只做本地 MCP 回归、工具发现刷新和插件文件核对，没有向 ChatGPT 发消息。前文的聊天验收属于先前版本。
+The [redacted local MCP report](runs/windows-video.json) comes from
+[verify_sample.py](../scripts/verify_sample.py). The media and transcript were already
+cached before that run. A configuration path change gave the first preparation request
+a different job key, but it reused the existing artifacts. The 0.51 s transcript step
+did not run inference again. The original frames and contact sheets remain private
+under `.tmp/evidence/`.
 
-使用同一长视频已有转录的副本，在隔离数据目录通过真实 stdio ClientSession 顺序调用 read_transcript。三种方式均完整返回 1,020 段，原文与起始时间逐段一致。紧凑模式两页分别包含 512 段和 508 段，正文只在 TextContent 中出现一次。
+## Additional checks and limitations
 
-| 读取方式 | 页数 | TextContent 文本字符总数 | MCP 结果序列化总字节 |
+- Both the [long YouTube sample](runs/windows-youtube.json) and the
+  [19-second sample](runs/windows-youtube-short.json) required sign-in on the test
+  network. The first run classified the error as unavailable. After the extractor gave
+  authentication errors priority, the rerun returned `AUTH_REQUIRED`. No cookies or
+  access-control workarounds were used. YouTube media acquisition remains unverified
+  on this machine.
+- The Windows TUN adapter initially returned synthetic addresses in the `198.18` range.
+  The server rejected them. A targeted DNS-over-HTTPS lookup with public-address checks
+  resolved that issue. An initial Bilibili request also returned HTTP 412. Resolution
+  succeeded after using the platform-specific DNS route. System network settings stayed
+  unchanged.
+- Installation, repeat installation, desktop startup, stop, restart, isolated DPAPI
+  reads and writes, and live tunnel calls were tested. TinyGrailMCP files, settings, and
+  service state were left untouched. Its tunnel client was not observed running, so
+  simultaneous operation of the two tunnels remains unverified.
+- CUDA `int8_float16` and CPU `int8` both transcribed the English speech fixture
+  correctly. The observed 26.67 s and 7.38 s include cold starts and cannot establish
+  steady-state performance. The PyAV failure triggered CPU fallback, which hit the same
+  error. The test did not isolate a GPU fault to verify a successful automatic fallback.
+- The initial native Windows suite recorded **194 passed, 0 skipped in 86.39 s**,
+  including upstream tests and nine additional cases. Tests covered variable frame
+  rates, short videos, missing audio, silence, Chinese and English speech, model reuse,
+  cuts, cropping, search cursors, private-network rejection, and live probes. Ruff,
+  `uv lock --check`, and `uv pip check` passed. No fresh Linux run was performed.
+  Windows checks excess writes through Job Object accounting. The Windows test checks
+  rejection after writing, while POSIX retains the single-file hard-limit assertion.
+- Bare BV IDs and full URLs were tested live. Automated tests cover normalization of
+  b23.tv, share messages, and multipart links. End-to-end downloads through short links
+  and multipart sources remain untested. Japanese search fixtures do not establish
+  Japanese or mixed-language ASR accuracy. The upstream 20-link matrix and public
+  multi-tenant deployment remain open.
+
+## Full-transcript reading update, private plugin v1.2.0
+
+This update covered local MCP regression tests, tool discovery, and plugin file
+verification. The browser conversations above took place on the earlier version.
+No chat messages were sent for the v1.2.0 check.
+
+The test copied the cached transcript into an isolated data directory and used a real
+stdio `ClientSession` to page through `read_transcript` until `next_cursor` was null.
+All three modes returned the same 1,020 cues in order with matching text and start
+times. Compact mode returned 512 cues on the first page and 508 on the second.
+Each page carried its transcript body once, in `TextContent`.
+
+| Read mode | Pages | TextContent characters | Serialized MCP result bytes |
 |---|---:|---:|---:|
-| structured，默认每页 24 段 | 43 | 322,631 | 697,729 |
-| structured，每页 200 段 | 6 | 288,271 | 625,272 |
-| compact，省略 limit | 2 | 23,744 | 44,281 |
+| Structured, default 24 cues | 43 | 322,631 | 697,729 |
+| Structured, 200 cues | 6 | 288,271 | 625,272 |
+| Compact, `limit` omitted | 2 | 23,744 | 44,281 |
 
-字符数包括各页页头。字节数统计每个 CallToolResult 的 UTF-8 JSON，排除空字段，不含传输层封装。相对默认结构化模式，文本字符数减少约 92.6%。没有测量 ChatGPT 的实际 Token 消耗。
+Character counts include page headers. Byte totals measure UTF-8 JSON for each
+`CallToolResult`, excluding null fields and transport envelopes. Compact mode reduced
+the character count by about 92.6% relative to the structured default. Actual ChatGPT
+token usage was not measured.
 
-本地测试 198 项通过，含分页连续性、超过一小时的时间戳、多行字幕、覆盖缺口、缓存越权和文件丢失、不同语言以及组合准备时的概览复用。设置页提示工具已刷新，Tunnel 报告 11 个工具发现完整。线上私人插件回读确认版本和技能文件，具体对话行为留给使用者验证。
+**198 local tests passed.** The additional checks covered page boundaries, timestamps
+past one hour, multiline cues, coverage gaps, unauthorized cache access, missing files,
+language selection, and reuse of an existing overview during combined preparation.
+The settings page confirmed a tool refresh. The tunnel reported complete discovery of
+all 11 tools. The private plugin version and skill were read back successfully.
+Conversation behavior on the updated skill remains a separate user check.
