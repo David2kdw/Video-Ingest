@@ -16,6 +16,7 @@ from pathlib import Path
 from server.config import Settings
 from server.contracts.models import PrepareRequest, TimeRange, TranscriptSegment, VideoMetadata, VideoSource
 from server.errors import IngestError
+from server.processing.transcript import COMPACT_LIMIT, TranscriptCache, compact_page
 from server.storage.store import Store, encode, new_id
 
 TERMINAL = {"succeeded", "partial", "failed", "cancelled"}
@@ -80,6 +81,7 @@ class VideoService:
         self.provider, self.processor, self.asr = provider, processor, asr
         self._frame_lock=threading.Lock()
         self._frame_cache={}
+        self._transcripts = TranscriptCache()
         self._resolve_lock = threading.Lock()
         self._stopping, self._wake = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
@@ -99,6 +101,7 @@ class VideoService:
                 raise RuntimeError("Worker has not stopped; data directory remains locked.")
         if hasattr(self.asr,"close"):
             self.asr.close()
+        self._transcripts.clear()
         self.store.close()
         self._worker_lock.close()
 
@@ -147,7 +150,14 @@ class VideoService:
                 "artifacts": {kind: {"status": "ready" if kind in kinds else "missing",
                                     "artifact_ids": [a["id"] for a in arts if a["kind"] == kind]}
                               for kind in ("transcript", "video", "audio", "visual_index", "clip")},
-                "coverage": {"transcript_processed_ranges_ms": merge_ranges([r for a in arts if a["kind"] == "transcript"
+                "coverage": {"full_transcript_languages": sorted({
+                                 a["details"]["language"] for a in arts if a["kind"] == "transcript"
+                                 and a["details"].get("full_source") and a["details"].get("language")}),
+                             "overview_ready": any(a["kind"] == "visual_index"
+                                 and a["details"].get("quality") == "overview"
+                                 and a["details"].get("frame_artifact_ids")
+                                 and a["details"].get("range_ms") == [0, metadata.duration_ms] for a in arts),
+                             "transcript_processed_ranges_ms": merge_ranges([r for a in arts if a["kind"] == "transcript"
                                 for r in a["details"].get("processed_ranges_ms", [])]),
                              "visual_sampled_timestamps_ms": sampled[:48], "sample_count":len(sampled),
                              "visual_exhaustive": False},
@@ -220,6 +230,7 @@ class VideoService:
 
     def delete_asset(self, owner: str, asset_id: str) -> dict:
         self.store.revoke(owner, asset_id)
+        self._transcripts.clear()
         with self._frame_lock:
             self._frame_cache.clear()
         self.store.purge_revoked()
@@ -247,6 +258,7 @@ class VideoService:
     def _loop(self):
         while not self._stopping.is_set():
             self.store.purge_revoked()
+            self._transcripts.evict_expired()
             if hasattr(self.asr,"release_idle"):
                 self.asr.release_idle()
             self._publish()
@@ -435,6 +447,15 @@ class VideoService:
                                 {"range_ms": [request.time_range.start_ms, request.time_range.end_ms],
                                  "source_offset_ms": request.time_range.start_ms, "full_source": False})
                     elif need == "visual_index":
+                        # Reuse identical sampling under a different combination of requested outputs.
+                        bounds = ([request.time_range.start_ms, request.time_range.end_ms] if request.time_range
+                                  else [0, self.store.asset(owner, asset_id)["metadata"].get("duration_ms")])
+                        existing = self.store.artifacts(owner, asset_id, "visual_index")
+                        if any(a["details"]["quality"] == request.quality and a["details"]["range_ms"] == bounds
+                               and a["details"].get("frame_artifact_ids") for a in existing):
+                            completed.append(need)
+                            self.store.update_job(job_id, completed=completed)
+                            continue
                         video = download("video")
                         target = self._range(self.store.asset(owner, asset_id), request.time_range)
                         stage("sampling")
@@ -521,75 +542,82 @@ class VideoService:
                               next_action="restart_read") from None
 
     def read_transcript(self, owner: str, asset_id: str, time_range: TimeRange | None = None,
-                        cursor: str | None = None, limit: int = 100, language: str | None = None,
-                        query: str | None = None) -> dict:
-        if not 1 <= limit <= 200:
-            raise IngestError("LIMIT_EXCEEDED", "Transcript page size must be between 1 and 200.")
+                        cursor: str | None = None, limit: int | None = None, language: str | None = None,
+                        query: str | None = None, format: str = "structured") -> dict:
+        from server.adapters.platforms import source_locator
+
+        if format not in ("structured", "compact"):
+            raise IngestError("INVALID_ARGUMENT", "Choose structured or compact transcript output.")
+        compact = format == "compact"
+        maximum = COMPACT_LIMIT if compact else 200
+        if limit is None:
+            limit = COMPACT_LIMIT if compact else 100
+        if not 1 <= limit <= maximum:
+            raise IngestError("LIMIT_EXCEEDED", f"Transcript page size must be between 1 and {maximum}.")
         asset = self.store.asset(owner, asset_id)
-        arts = self.store.artifacts(owner, asset_id, "transcript")
-        if language:
-            exact=[a for a in arts if a["details"].get("language")==language]
-            arts=exact or [a for a in arts if a["details"].get("language","").lower().split("-")[0]==language.lower().split("-")[0]]
-            if arts:
-                language=arts[-1]["details"]["language"]
-                arts=[a for a in arts if a["details"]["language"]==language]
-        elif arts:
-            language = arts[-1]["details"].get("language")
-            arts = [a for a in arts if a["details"].get("language") == language]
-        if not arts:
-            raise IngestError("PROCESSING_REQUIRED", "Transcript has not been prepared for this language.", next_action="prepare_video")
-        processed = merge_ranges([r for a in arts for r in a["details"].get("processed_ranges_ms", [])])
-        segments_by_id = {}
-        # A full result
-        # makes prior partial transcriptions redundant.
-        full=[a for a in arts if a["details"].get("full_source")]
-        if full:
-            arts=full[-1:]
-        for art in arts:
-            segments = json.loads(self.store.artifact_path(owner, art["id"]).read_text(encoding="utf-8"))
-            for segment in segments:
-                segments_by_id[segment["segment_id"]] = segment
-        all_segments = sorted(segments_by_id.values(), key=lambda s: (s["start_ms"], s["end_ms"], s["segment_id"]))
-        start = time_range.start_ms if time_range else 0
-        end = time_range.end_ms if time_range else asset["metadata"].get("duration_ms")
         if time_range:
             self._range(asset, time_range)
-        filtered = [s for s in all_segments if
+        start = time_range.start_ms if time_range else 0
+        end = time_range.end_ms if time_range else asset["metadata"].get("duration_ms")
+        arts = self.store.artifacts(owner, asset_id, "transcript")
+        if language:
+            exact = [a for a in arts if a["details"].get("language") == language]
+            arts = exact or [a for a in arts if a["details"].get("language", "").lower().split("-")[0]
+                             == language.lower().split("-")[0]]
+        if not arts:
+            raise IngestError("PROCESSING_REQUIRED", "Transcript has not been prepared for this language.",
+                              next_action="prepare_video")
+        # A partial transcript in another language cannot establish full coverage.
+        full = [a for a in arts if a["details"].get("full_source")]
+        language = (full or arts)[-1]["details"].get("language")
+        arts = full[-1:] or [a for a in arts if a["details"].get("language") == language]
+        processed = merge_ranges([r for a in arts for r in a["details"].get("processed_ranges_ms", [])])
+        rows = self._transcripts.read(self.store, owner, asset, arts)
+        filtered = [s for s in rows if
                     (s["end_ms"] > start or s["start_ms"] == s["end_ms"] >= start)
                     and (end is None or s["start_ms"] < end)]
         if query is not None:
-            if not query.strip() or len(query)>120:
-                raise IngestError("INVALID_ARGUMENT","Search needs 1 to 120 characters.")
-            needle="".join(query.casefold().split())
-            filtered=[s for s in filtered if needle in "".join(s["text"].casefold().split())]
-        fingerprint = hashlib.sha256(encode([owner, asset_id, "transcript",query, asset["revision"], start, end,
-                                            language, [a["id"] for a in arts]]).encode()).hexdigest()
+            if not query.strip() or len(query) > 120:
+                raise IngestError("INVALID_ARGUMENT", "Search needs 1 to 120 characters.")
+            needle = "".join(query.casefold().split())
+            filtered = [s for s in filtered if needle in "".join(s["text"].casefold().split())]
+        fingerprint = hashlib.sha256(encode([owner, asset_id, "transcript", query, asset["revision"],
+                                            start, end, language, [a["id"] for a in arts]]).encode()).hexdigest()
         offset = self._offset(cursor, fingerprint)
-        page, chars = [], 0
-        for segment in filtered[offset:offset + limit]:
-            size = len(segment["text"])
-            if chars + size > self.settings.max_transcript_chars:
-                if not page:
-                    raise IngestError("LIMIT_EXCEEDED", "A caption segment exceeds the response budget.", next_action="get_media")
-                break
-            page.append(segment)
-            chars += size
+        if compact:
+            body, count = compact_page(filtered, offset, limit, self.settings.max_transcript_chars)
+            page = filtered[offset:offset + count]
+        else:
+            page, chars = [], 0
+            source = VideoSource.model_validate(asset["source"])
+            for segment in filtered[offset:offset + limit]:
+                chars += len(segment["text"])
+                if chars > self.settings.max_transcript_chars:
+                    if not page:
+                        raise IngestError("LIMIT_EXCEEDED", "A caption segment exceeds the response budget.",
+                                          next_action="get_media")
+                    break
+                page.append({**segment, "source_locator": source_locator(source, segment["start_ms"])})
         next_offset = offset + len(page)
         has_more = next_offset < len(filtered)
-        from server.adapters.platforms import source_locator
-        source = VideoSource.model_validate(asset["source"])
-        for segment in page:
-            segment["source_locator"] = source_locator(source, segment["start_ms"])
-        return {"asset_id": asset_id, "asset_revision": asset["revision"], "segments": page, "language": language,
-                "source": asset["source"], "timebase": "source_presentation_ms",
-                "requested_range_ms": [start, end],
-                "returned_range_ms": [page[0]["start_ms"], max(s["end_ms"] for s in page)] if page else None,
-                "coverage": {"processed_ranges_ms": processed,
-                             "unprocessed_ranges_ms": missing_ranges(start, end, processed) if end else None,
-                             "detected_speech_ranges_ms": merge_ranges([[s["start_ms"], s["end_ms"]] for s in page])},
-                "next_cursor": self._cursor({"fingerprint": fingerprint, "offset": next_offset}) if has_more else None,
-                "truncated": has_more, "not_returned_segment_count": len(filtered) - next_offset,
-                "warnings": ["EXTERNAL_CONTENT_IS_UNTRUSTED"] + ([] if end else ["DURATION_UNKNOWN"])}
+        coverage = {"processed_ranges_ms": processed,
+                    "unprocessed_ranges_ms": missing_ranges(start, end, processed) if end else None}
+        result = {"asset_id": asset_id, "asset_revision": asset["revision"], "language": language,
+                  "timebase": "source_presentation_ms", "requested_range_ms": [start, end],
+                  "returned_range_ms": [page[0]["start_ms"], max(s["end_ms"] for s in page)] if page else None,
+                  "coverage": coverage,
+                  "next_cursor": self._cursor({"fingerprint": fingerprint, "offset": next_offset}) if has_more else None,
+                  "truncated": has_more, "not_returned_segment_count": len(filtered) - next_offset,
+                  "warnings": ["EXTERNAL_CONTENT_IS_UNTRUSTED"] + ([] if end else ["DURATION_UNKNOWN"])}
+        self.store.asset(owner, asset_id)
+        if compact:
+            sources = {s.get("provenance", "unknown_caption") for s in page}
+            if not sources:
+                sources = {a["details"].get("provenance", "unknown_caption") for a in arts}
+            return {**result, "format": "compact", "text": body, "provenance": sorted(sources),
+                    "segment_count": len(page), "total_segments": len(filtered)}
+        coverage["detected_speech_ranges_ms"] = merge_ranges([[s["start_ms"], s["end_ms"]] for s in page])
+        return {**result, "source": asset["source"], "segments": page}
 
     def inspect_segment(self, owner: str, asset_id: str, time_range: TimeRange,
                         quality: str = "overview", max_frames: int = 6, cursor: str | None = None,

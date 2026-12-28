@@ -57,6 +57,13 @@ class HostDeliveryAdapter:
             structuredContent=clean,
         ))
 
+    def render_compact(self, payload: dict) -> CallToolResult:
+        """Send the timed transcript once. Keep a small machine-readable paging envelope."""
+        header = {k: v for k, v in payload.items() if k != "text"}
+        result = self.render_text(header)
+        result.content[0].text += "\n" + payload["text"]
+        return self._bounded(result)
+
     def render_images(self, payload: dict, frames: list[tuple[dict, Path | bytes]]) -> CallToolResult:
         if not self.profile.images:
             raise IngestError("CLIENT_MODALITY_UNSUPPORTED", "This client profile disables images.",
